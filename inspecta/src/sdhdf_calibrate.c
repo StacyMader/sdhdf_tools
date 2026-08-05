@@ -94,8 +94,10 @@ int main(int argc,char *argv[])
   
   for (i=1;i<argc;i++)
     {
-      if (strcmp(argv[i],"-v")==0)
-	verbose=1;    
+      if (strcmp(argv[i],"-h")==0)
+	help();
+      else if (strcmp(argv[i],"-v")==0)
+	verbose=1;
       else if (strcmp(argv[i],"-tdumpAstro")==0)
 	{sscanf(argv[++i],"%lf",&tdumpAstro); setTdumpAstro=1;}
       else if (strcmp(argv[i],"-nchanAstro")==0)
