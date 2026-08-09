@@ -7,6 +7,7 @@ bin_PROGRAMS = sdhdf_describe \
   sdhdf_extractDump \
   sdhdf_quickdump \
   sdhdf_onoff \
+  sdhdf_referenced \
   sdhdf_fluxDensity \
   sdhdf_sum \
   sdhdf_modify \
@@ -54,6 +55,10 @@ sdhdf_quickdump_SOURCES = sdhdf_quickdump.c \
   $(COMMON_SRCS)
 
 sdhdf_onoff_SOURCES = sdhdf_onoff.c \
+  $(COMMON_SRCS)
+
+sdhdf_referenced_SOURCES = sdhdf_referenced.c \
+  receiver_lookup.c \
   $(COMMON_SRCS)
 
 sdhdf_fluxDensity_SOURCES = sdhdf_fluxDensity.c \

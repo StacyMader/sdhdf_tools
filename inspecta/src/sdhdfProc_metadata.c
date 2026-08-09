@@ -1560,6 +1560,13 @@ void sdhdf_writeObsParams(sdhdf_fileStruct *outFile,char *bandLabel,char *beamLa
       H5Tinsert(datatype_id,"PARALLACTIC_ANGLE",HOFFSET(sdhdf_obsParamsStruct,paraAngle),H5T_NATIVE_DOUBLE);
       H5Tinsert(datatype_id,"WIND_DIRECTION",HOFFSET(sdhdf_obsParamsStruct,windDir),H5T_NATIVE_DOUBLE);
       H5Tinsert(datatype_id,"WIND_SPEED",HOFFSET(sdhdf_obsParamsStruct,windSpd),H5T_NATIVE_DOUBLE);
+      // Struct fields existed but weren't wired into this "4.0" writer -
+      // sdhdf_loadObsParams already reads these conditionally (checks
+      // H5Tget_member_index per-field before inserting, ~line 1046-1052),
+      // so no reader change needed, only the missing writes here.
+      H5Tinsert(datatype_id,"TEMPERATURE",HOFFSET(sdhdf_obsParamsStruct,temperature),H5T_NATIVE_DOUBLE);
+      H5Tinsert(datatype_id,"PRESSURE",HOFFSET(sdhdf_obsParamsStruct,pressure),H5T_NATIVE_DOUBLE);
+      H5Tinsert(datatype_id,"RELATIVE_HUMIDITY",HOFFSET(sdhdf_obsParamsStruct,relHumidity),H5T_NATIVE_DOUBLE);
 
     }
   else

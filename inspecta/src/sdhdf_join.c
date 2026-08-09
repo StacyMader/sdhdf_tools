@@ -96,12 +96,28 @@ int main(int argc,char *argv[])
   sdhdf_openFile(oname,outFile,3);
   
   
-  sdhdf_openFile(fname[0],inFile0,1); 
+  sdhdf_openFile(fname[0],inFile0,1);
   sdhdf_loadMetaData(inFile0);
   nBeam = inFile0->nBeam;
-  sdhdf_allocateBeamMemory(outFile,nBeam);  
+  sdhdf_allocateBeamMemory(outFile,nBeam);
 
-  
+  /* Moved ahead of the per-band loop below (2026-08-08): copyRemainder
+   * blanket-copies groups including band_parameters straight from
+   * inFile0 (the FIRST input file's own, single-file band header) into
+   * outFile whenever outFile doesn't already have that group. Calling
+   * it AFTER the loop below - which computes and writes the real,
+   * correctly-summed joined ndump/etc via sdhdf_writeBandHeader() -
+   * clobbered that correct write right back to inFile0's own
+   * (wrong, un-joined) values. Confirmed via lldb: outBandParams[i].ndump
+   * was 4 (correct) right before sdhdf_writeBandHeader(), but the
+   * on-disk NUMBER_OF_INTEGRATIONS read back as 1 (inFile0's own value)
+   * until this reorder. Running copyRemainder first means whatever else
+   * it's responsible for (history, other metadata not otherwise
+   * band_parameters) is in place before the loop's own authoritative
+   * band_parameters write runs last. */
+  sdhdf_copyRemainder(inFile0,outFile,0);
+
+
   for (b=0;b<nBeam;b++)
     {
       printf("Number of bands = %d\n",inFile0->beam[b].nBand);
@@ -169,21 +185,31 @@ int main(int argc,char *argv[])
 				  out_freq,nDumpOut,inFile0->beam[b].bandHeader[i].nchan,1,inFile0->beam[b].bandHeader[i].npol,nDumpOut,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
 	  if (haveWeights==1)
 	    sdhdf_writeDataWeights(outFile,b,i,out_wts,inFile0->beam[b].bandHeader[i].nchan,nDumpOut,inFile0->beamHeader[b].label,outBandParams[i].label);
+	  /* inFile (the per-input-file loop variable, closed by the last
+	   * iteration of the ii-loop above) was used here and at the two
+	   * hdr_defn_version call sites below - reading from a closed file
+	   * struct instead of inFile0 (opened once, stays valid the whole
+	   * function). hdr_defn_version came back as an empty string, which
+	   * made sdhdf_writeBandHeader() below silently pick the wrong
+	   * field-name schema and never actually update NUMBER_OF_INTEGRATIONS
+	   * on disk - confirmed via lldb (in-memory outBandParams[i].ndump was
+	   * correctly 4, but the joined file kept reading back 1, matching
+	   * inFile0's own un-joined single-file value). Found 2026-08-08
+	   * building an INSPECTA-only reduction pipeline for RCrA/13mm data. */
 	  if (haveFlags==1)
-	    sdhdf_writeFlags(outFile,b,i,out_flags,inFile0->beam[b].bandHeader[i].nchan,nDumpOut,inFile->beamHeader[b].label,outBandParams[i].label);
+	    sdhdf_writeFlags(outFile,b,i,out_flags,inFile0->beam[b].bandHeader[i].nchan,nDumpOut,inFile0->beamHeader[b].label,outBandParams[i].label);
 
-	  sdhdf_writeObsParams(outFile,outBandParams[i].label,inFile0->beamHeader[b].label,i,outObsParams,nDumpOut,1,inFile->primary[0].hdr_defn_version);
+	  sdhdf_writeObsParams(outFile,outBandParams[i].label,inFile0->beamHeader[b].label,i,outObsParams,nDumpOut,1,inFile0->primary[0].hdr_defn_version);
 	  free(outObsParams);	  
 	}
-      sdhdf_writeBandHeader(outFile,outBandParams,inFile0->beamHeader[b].label,nOutBands,1,inFile->primary[0].hdr_defn_version);
+      sdhdf_writeBandHeader(outFile,outBandParams,inFile0->beamHeader[b].label,nOutBands,1,inFile0->primary[0].hdr_defn_version);
       free(outBandParams);
     }
   sdhdf_addHistory(inFile0->history,inFile0->nHistory,"sdhdf_join","INSPECTA software to combine files",args);
   printf("args = >%s<\n",args);
   inFile0->nHistory++;
   sdhdf_writeHistory(outFile,inFile0->history,inFile0->nHistory);
-  sdhdf_copyRemainder(inFile0,outFile,0);
-  
+
   sdhdf_closeFile(inFile0);
 
   sdhdf_closeFile(outFile);

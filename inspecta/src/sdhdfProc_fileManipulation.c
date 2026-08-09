@@ -628,7 +628,15 @@ void sdhdf_extractPols(sdhdf_spectralDumpsStruct *spec,float *in,int nchan,int n
 	      if (npol > 2)
 		{
 		  spec->pol3[j+(unsigned long int)nchan*i] = in[j+(unsigned long int)nchan*i*(unsigned long int)npol+2*(unsigned long int)nchan];
-		  spec->pol4[j+(unsigned long int)nchan*i] = in[j+(unsigned long int)nchan*i*(unsigned long int)npol+3*(unsigned long int)nchan];
+		  /* pol4's source offset (+3*nchan) only lands within THIS dump's
+		   * own npol*nchan stride when npol>3 - for real npol==3 data
+		   * (e.g. Parkes AA/BB/Re(AB), no imaginary cross term) it read
+		   * into the next dump's pol1 data instead, and ran off the end
+		   * of the buffer entirely on the last dump (real segfault, hit
+		   * with actual P902 data). There is no 4th polarisation to
+		   * extract when npol==3, so just don't write pol4 at all. */
+		  if (npol > 3)
+		    spec->pol4[j+(unsigned long int)nchan*i] = in[j+(unsigned long int)nchan*i*(unsigned long int)npol+3*(unsigned long int)nchan];
 		}
 	    }
 	}
@@ -669,10 +677,14 @@ void sdhdf_allocateBandData(sdhdf_spectralDumpsStruct *spec,int nchan,int ndump,
       spec->pol2 = (float *)malloc(sizeof(float)*nchan*npol*ndump); 
       spec->pol2AllocatedMemory = 1;
     }
-  if (npol > 3 && spec->pol3AllocatedMemory == 0 && spec->pol4AllocatedMemory == 0)
+  /* sdhdf_extractPols() (this file) writes pol3/pol4 whenever npol>2, not
+   * just npol>3 - real 3-pol data (e.g. Parkes DFB AA, BB, and Re(AB) cross
+   * term, no imaginary cross term) has npol==3 and was segfaulting through
+   * a null pol3/pol4 here. Gate matches extractPols' actual write condition. */
+  if (npol > 2 && spec->pol3AllocatedMemory == 0 && spec->pol4AllocatedMemory == 0)
     {
       spec->pol3 = (float *)malloc(sizeof(float)*nchan*ndump);
-      spec->pol4 = (float *)malloc(sizeof(float)*nchan*ndump); 
+      spec->pol4 = (float *)malloc(sizeof(float)*nchan*ndump);
       spec->pol3AllocatedMemory = 1;
       spec->pol4AllocatedMemory = 1;
     }

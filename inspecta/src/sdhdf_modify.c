@@ -339,29 +339,42 @@ void processFile(char *fname,char *oname, commandStruct *commands, int nCommands
 	    {
 	      for (j=0;j<in->ndump;j++)
 		{
-		  // SHOULD CHECK NUMBER OF POLS -- FIX ME
-		  // SHOULD HAVE A WAY TO FGET THE DATA DIRECTLY IN THE CORRECT FORMAT AS IT IS STORED IN THAT FORMAT ANYWAY
+		  // pol3/pol4 are only allocated (source side, astro_data/cal_*_data)
+		  // and only fit in in->data/in->data2 (dest side, sized nchan*ndump*npol)
+		  // when npol>2/npol>3 respectively - reading/writing them unconditionally
+		  // null-derefs on real npol==2 data (confirmed 2026-08-08: RCrA/Parkes/13mm
+		  // P706 AABB dual-pol survey data) and would also write past in->data's
+		  // actual allocation even when the source pointers happen to be non-null.
 		  if (astroCal==0)
 		    {
 		      in->data[(long)((long)j*in->nchan*in->npol) + k] = inFile->beam[b].bandData[ii].astro_data.pol1[(long)k+(long)j*in->nchan];
-		      in->data[(long)((long)j*in->nchan*in->npol) + (long)k + (long)in->nchan] =
-			inFile->beam[b].bandData[ii].astro_data.pol2[(long)k+(long)j*in->nchan];
-		      in->data[(long)((long)j*in->nchan*in->npol) + k + 2*in->nchan] = inFile->beam[b].bandData[ii].astro_data.pol3[k+(long)j*in->nchan];
-		      in->data[(long)((long)j*in->nchan*in->npol) + k + 3*in->nchan] = inFile->beam[b].bandData[ii].astro_data.pol4[k+(long)j*in->nchan];
+		      if (in->npol >= 2)
+			in->data[(long)((long)j*in->nchan*in->npol) + (long)k + (long)in->nchan] =
+			  inFile->beam[b].bandData[ii].astro_data.pol2[(long)k+(long)j*in->nchan];
+		      if (in->npol >= 3)
+			in->data[(long)((long)j*in->nchan*in->npol) + k + 2*in->nchan] = inFile->beam[b].bandData[ii].astro_data.pol3[k+(long)j*in->nchan];
+		      if (in->npol >= 4)
+			in->data[(long)((long)j*in->nchan*in->npol) + k + 3*in->nchan] = inFile->beam[b].bandData[ii].astro_data.pol4[k+(long)j*in->nchan];
 		      in->wt[(long)j*in->nchan + k] = inFile->beam[b].bandData[ii].astro_data.dataWeights[k+(long)j*in->nchan];
 		      in->flag[(long)j*in->nchan + k] = inFile->beam[b].bandData[ii].astro_data.flag[k+(long)j*in->nchan];
 		    }
 		  else
 		    {
 		      in->data[j*in->nchan*in->npol + k] = inFile->beam[b].bandData[ii].cal_on_data.pol1[k+j*in->nchan];
-		      in->data[j*in->nchan*in->npol + k + in->nchan] = inFile->beam[b].bandData[ii].cal_on_data.pol2[k+j*in->nchan];
-		      in->data[j*in->nchan*in->npol + k + 2*in->nchan] = inFile->beam[b].bandData[ii].cal_on_data.pol3[k+j*in->nchan];
-		      in->data[j*in->nchan*in->npol + k + 3*in->nchan] = inFile->beam[b].bandData[ii].cal_on_data.pol4[k+j*in->nchan];
-		    
+		      if (in->npol >= 2)
+			in->data[j*in->nchan*in->npol + k + in->nchan] = inFile->beam[b].bandData[ii].cal_on_data.pol2[k+j*in->nchan];
+		      if (in->npol >= 3)
+			in->data[j*in->nchan*in->npol + k + 2*in->nchan] = inFile->beam[b].bandData[ii].cal_on_data.pol3[k+j*in->nchan];
+		      if (in->npol >= 4)
+			in->data[j*in->nchan*in->npol + k + 3*in->nchan] = inFile->beam[b].bandData[ii].cal_on_data.pol4[k+j*in->nchan];
+
 		      in->data2[j*in->nchan*in->npol + k] = inFile->beam[b].bandData[ii].cal_off_data.pol1[k+j*in->nchan];
-		      in->data2[j*in->nchan*in->npol + k + in->nchan] = inFile->beam[b].bandData[ii].cal_off_data.pol2[k+j*in->nchan];
-		      in->data2[j*in->nchan*in->npol + k + 2*in->nchan] = inFile->beam[b].bandData[ii].cal_off_data.pol3[k+j*in->nchan];
-		      in->data2[j*in->nchan*in->npol + k + 3*in->nchan] = inFile->beam[b].bandData[ii].cal_off_data.pol4[k+j*in->nchan];
+		      if (in->npol >= 2)
+			in->data2[j*in->nchan*in->npol + k + in->nchan] = inFile->beam[b].bandData[ii].cal_off_data.pol2[k+j*in->nchan];
+		      if (in->npol >= 3)
+			in->data2[j*in->nchan*in->npol + k + 2*in->nchan] = inFile->beam[b].bandData[ii].cal_off_data.pol3[k+j*in->nchan];
+		      if (in->npol >= 4)
+			in->data2[j*in->nchan*in->npol + k + 3*in->nchan] = inFile->beam[b].bandData[ii].cal_off_data.pol4[k+j*in->nchan];
 		      in->wt[j*in->nchan + k]   = 1;    // FIX ME HERE, currently do not FLAG or WEIGHT the noise source  and only 1 frequency dump
 		      in->flag[j*in->nchan + k] = 0; 
 		    }

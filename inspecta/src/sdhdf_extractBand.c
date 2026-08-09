@@ -287,6 +287,20 @@ int main(int argc,char *argv[])
 			    }
 			}
 		      printf("Selecting band %d\n",selectBandID);
+		      if (selectBandID == -1)
+			{
+			  // fSelect0[j]/fSelect1[j] don't overlap any channel's
+			  // frequency in this file at all (e.g. a different
+			  // sub-band/transition entirely) - inBandParams[-1]
+			  // below would be an out-of-bounds read (real segfault,
+			  // found 2026-08-09 on P902 cmaOB1 OH satellite-line
+			  // files while zooming to the mainline frequency).
+			  // Skip this zoom band for this file instead of
+			  // crashing.
+			  printf("WARNING: zoom band %d (%.4f-%.4f MHz) has no overlap with any channel in this file - skipping\n",
+				 j,fSelect0[j],fSelect1[j]);
+			  continue;
+			}
 		      strcpy(outBandParams[j].pol_type,inBandParams[selectBandID].pol_type);
 		      npol = inBandParams[selectBandID].npol;
 		      outBandParams[j].npol = inBandParams[selectBandID].npol;
@@ -334,6 +348,18 @@ int main(int argc,char *argv[])
 					  outVals[nd*totNchan*4+nchan+totNchan]   = inFile->beam[b].bandData[k].astro_data.pol2[l+nd*inFile->beam[b].bandHeader[k].nchan]; 
 					  outVals[nd*totNchan*4+nchan+2*totNchan] = inFile->beam[b].bandData[k].astro_data.pol3[l+nd*inFile->beam[b].bandHeader[k].nchan];
 					  outVals[nd*totNchan*4+nchan+3*totNchan] = inFile->beam[b].bandData[k].astro_data.pol4[l+nd*inFile->beam[b].bandHeader[k].nchan];
+					}
+				      else if (npol==3)
+					{
+					  // Missing case, found 2026-08-09: real Parkes
+					  // OH/CH DFB4 data (AA/BB/cross, 3 pols) fell
+					  // through this if/elif chain entirely, leaving
+					  // outVals at its raw malloc'd (effectively
+					  // zero) content - every -zoom output was
+					  // silently all-zero for npol==3 files.
+					  outVals[nd*totNchan*3+nchan]            = inFile->beam[b].bandData[k].astro_data.pol1[l+nd*inFile->beam[b].bandHeader[k].nchan];
+					  outVals[nd*totNchan*3+nchan+totNchan]   = inFile->beam[b].bandData[k].astro_data.pol2[l+nd*inFile->beam[b].bandHeader[k].nchan];
+					  outVals[nd*totNchan*3+nchan+2*totNchan] = inFile->beam[b].bandData[k].astro_data.pol3[l+nd*inFile->beam[b].bandHeader[k].nchan];
 					}
 				      else if (npol==2)
 					{
