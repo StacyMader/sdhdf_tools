@@ -99,6 +99,7 @@ int main(int argc,char *argv[])
   float sclA2=1.0,sclB2=1.0;
 
   int procType=1;
+  int setOutFile=0;
   
   FILE *fout;
 
@@ -156,7 +157,7 @@ int main(int argc,char *argv[])
 	  strcpy(batchFileName,argv[++i]);
 	}
       else if (strcmp(argv[i],"-o")==0)
-	strcpy(outFileName[0],argv[++i]);
+	{strcpy(outFileName[0],argv[++i]); setOutFile=1;}
     }
 
   if (strcmp(scaleOff,"NULL")!=0)
@@ -189,6 +190,7 @@ int main(int argc,char *argv[])
 	    {
 	      sscanf(line,"%s %s %s",fnameOn[nFiles],fnameOff[nFiles],outFileName[nFiles]);
 	      nFiles++;
+	      setOutFile=1;
 	      if (nFiles == MAX_FILES_BATCH)
 		{
 		  printf("ERROR: Need to increase MAX_FILES_BATCH in sdhdf_onoff.c\n");
@@ -199,6 +201,12 @@ int main(int argc,char *argv[])
 	}
       fclose(fin);
       printf("Loaded %d entires from %s\n",nFiles,batchFileName);
+    }
+
+  if (setOutFile==0)
+    {
+      printf("ERROR: Please set an output file name using the -o command line option\n");
+      exit(1);
     }
   
   for (ii=0;ii<nFiles;ii++)
@@ -212,8 +220,21 @@ int main(int argc,char *argv[])
       sdhdf_openFile(fnameOff[ii],offFile,1);
       sdhdf_loadMetaData(onFile);
       sdhdf_loadMetaData(offFile);
+      printf("Loaded metadata\n");
       // Should do checks for: (NOT DOING YET)
       // 1) ASSUMING NDUMP = 1 --- NEED TO FIX THIS!!!
+      if (onFile->beam[0].bandHeader[0].ndump != 1)
+	{
+	  printf("ERROR: sdhdf_onoff currently only works for time averaged files. i.e., those with 1 spectral dump\n");
+	  printf("Please first average file %s using sdhdf_modify -Tav ...\n",fnameOn[ii]);
+	  exit(1);
+	}
+      if (offFile->beam[0].bandHeader[0].ndump != 1)
+	{
+	  printf("ERROR: sdhdf_onoff currently only works for time averaged files. i.e., those with 1 spectral dump\n");
+	  printf("Please first average file %s using sdhdf_modify -Tav ...\n",fnameOff[ii]);
+	  exit(1);
+	}
       // 2) number of channels same between files
       
       //  inBandParams = (sdhdf_bandHeaderStruct *)malloc(sizeof(sdhdf_bandHeaderStruct)*onFile->nBands);      
@@ -343,7 +364,6 @@ int main(int argc,char *argv[])
 	      sdhdf_releaseBandData(onFile,b,i,1);
 	      sdhdf_releaseBandData(offFile,b,i,1);
 
-	      // FIX ME: Only sending 1 frequency channel through
 	      sdhdf_writeSpectrumData(outFile,onFile->beamHeader[b].label,onFile->beam[b].bandHeader[i].label,b,i,out_data,freq,1,nchan,1,npol,ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
 	      free(out_data);
 	      free(freq);

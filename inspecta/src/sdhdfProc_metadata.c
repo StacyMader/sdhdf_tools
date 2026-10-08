@@ -277,11 +277,13 @@ void sdhdf_loadPrimaryHeader(sdhdf_fileStruct *inFile)
 	  inFile->nBeam    = inFile->primary[0].nbeam;
 
 	}
-      
+    
       // Load attributes
+      //      printf("Loading attributes: %d\n",inFile->nPrimary);
       for (i=0;i<inFile->nPrimary;i++)
 	{
 	  inFile->nPrimaryAttributes = sdhdf_getNattributes(inFile,"metadata/primary_header");
+	  //	  printf(" ... nPrimaryAttributes = %d\n",inFile->nPrimaryAttributes);
 	  for (j=0;j<inFile->nPrimaryAttributes;j++)
 	    sdhdf_readAttributeFromNum(inFile,"metadata/primary_header",j,&(inFile->primaryAttr[j]));
 	}
@@ -985,8 +987,6 @@ void sdhdf_loadObsHeader(sdhdf_fileStruct *inFile,int type)
 		  H5Tinsert(val_tid,"RIGHT_ASCENSION",HOFFSET(sdhdf_obsParamsStruct,raStr),stid);
 		  H5Tinsert(val_tid,"DECLINATION",HOFFSET(sdhdf_obsParamsStruct,decStr),stid);
 
-
-
 		  //		  H5Tinsert(val_tid,"RA_DEG",HOFFSET(sdhdf_obsParamsStruct,raDeg),H5T_NATIVE_DOUBLE);
 		  //		  H5Tinsert(val_tid,"DEC_DEG",HOFFSET(sdhdf_obsParamsStruct,decDeg),H5T_NATIVE_DOUBLE);
 		  //		  H5Tinsert(val_tid,"RA_OFFSET",HOFFSET(sdhdf_obsParamsStruct,raOffset),H5T_NATIVE_DOUBLE);
@@ -1045,16 +1045,16 @@ void sdhdf_loadObsHeader(sdhdf_fileStruct *inFile,int type)
 		    {
 		      for (l=0;l<inFile->beam[i].bandData[j].nAstro_obsHeader;l++)
 			{
-			  inFile->beam[i].bandData[j].astro_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].astro_obsHeader->raStr)*360;
-			  inFile->beam[i].bandData[j].astro_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].astro_obsHeader->decStr)*360;
+			  inFile->beam[i].bandData[j].astro_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].astro_obsHeader[l].raStr)*360;
+			  inFile->beam[i].bandData[j].astro_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].astro_obsHeader[l].decStr)*360;
 			}
 		    }
 		  else if (type==2)
 		    {
 		      for (l=0;l<inFile->beam[i].bandData[j].nCal_obsHeader;l++)
 			{
-			  inFile->beam[i].bandData[j].cal_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].cal_obsHeader->raStr)*360;
-			  inFile->beam[i].bandData[j].cal_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].cal_obsHeader->decStr)*360;
+			  inFile->beam[i].bandData[j].cal_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].cal_obsHeader[l].raStr)*360;
+			  inFile->beam[i].bandData[j].cal_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].cal_obsHeader[l].decStr)*360;
 			}
 
 		    }
@@ -1304,7 +1304,7 @@ void sdhdf_readAttributeFromNum(sdhdf_fileStruct *inFile,char *dataName,int num,
 
   // Open the attribute based on its number
   attr_id      = H5Aopen_by_idx(inFile->fileID,dataName, H5_INDEX_NAME, H5_ITER_NATIVE,num,H5P_DEFAULT,H5P_DEFAULT);
-  
+  //  printf("attr_id = %d\n",attr_id);
   if (attr_id < 0)  // Unable to open attribute
     {
       strcpy(attribute->key,"uncertain");
@@ -1350,14 +1350,15 @@ void sdhdf_readAttributeFromNum(sdhdf_fileStruct *inFile,char *dataName,int num,
       status = H5Tset_size(atype_mem, MAX_STRLEN);
       s1_tid = H5Tcreate(H5T_COMPOUND, sizeof(sdhdf_attributes_struct));
       
-      //      H5Tinsert(s1_tid, "name", HOFFSET(sdhdf_attributes_struct, name), atype_mem);
+      H5Tinsert(s1_tid, "name", HOFFSET(sdhdf_attributes_struct, name), atype_mem);
       //      strcpy(attribute->name,attribute->key);
       H5Tinsert(s1_tid, "description", HOFFSET(sdhdf_attributes_struct, key), atype_mem);
       H5Tinsert(s1_tid, "unit", HOFFSET(sdhdf_attributes_struct, unit), atype_mem);
-      H5Tinsert(s1_tid, "default", HOFFSET(sdhdf_attributes_struct, value), atype_mem);
+      //      H5Tinsert(s1_tid, "default", HOFFSET(sdhdf_attributes_struct, value), atype_mem);
+      H5Tinsert(s1_tid, "value", HOFFSET(sdhdf_attributes_struct, value), atype_mem);
       status = H5Aread(attr_id, s1_tid, attribute);
       strcpy(attribute->name,name);
-      //      printf("Obtained >%s< >%s<\n",attribute->value,attribute->name);
+      //      printf("Obtained >%s< >%s< >%s< >%s<\n",attribute->unit,attribute->value,attribute->name,attribute->key);
       //      	strcpy(attribute->name, attr_name);
       //	printf("Obtained2 %s %s\n",attribute->value,attribute->name);
       //      printf("A status = %d\n",status);
@@ -1405,7 +1406,7 @@ void sdhdf_readAttributeFromNum(sdhdf_fileStruct *inFile,char *dataName,int num,
 	  buffer = (char *)malloc(sizeof(char)*MAX_STRLEN);
 	    
 	  H5Aget_name(attr_id,MAX_STRLEN,attribute->key);
-	  //	  atype_mem = H5Tget_native_type(atype,H5T_DIR_ASCEND);
+	  atype_mem = H5Tget_native_type(atype,H5T_DIR_ASCEND);
 	  //	  printf("Attribute key = %s\n",attribute->key);
 	  attribute->attributeType=0;
 	  if (strcmp(attribute->key,"CLASS")==0)
@@ -1427,22 +1428,34 @@ void sdhdf_readAttributeFromNum(sdhdf_fileStruct *inFile,char *dataName,int num,
 	      else // ASCII STRING
 		{
 		  H5A_info_t attribute_info;
-		  //		  printf("Reading an ASCII string\n");
-		  strcpy(buffer,"");
 
-		  status = H5Aget_info(attr_id,&attribute_info);
-		  status = H5Tset_cset(atype_mem,H5T_CSET_ASCII);		  
-		  //		  printf("Size = %d\n",attribute_info.data_size);
-		  status = H5Tset_size(atype_mem,attribute_info.data_size);		  
-		  //		  printf("Setting size: status = %d\n",status);
-		  status = H5Aread(attr_id,atype_mem,buffer);
-		  //		  printf("Buffer = %s, status = %d\n",buffer,status);
-		  // FIX ME: somehow it is not reading in the currect length
-		  buffer[attribute_info.data_size]='\0';
+
+		  // Original attempt
+		  /*
+		    printf("Reading an ASCII string\n");
+		    strcpy(buffer,"");
+		    
+		    status = H5Aget_info(attr_id,&attribute_info);
+		    status = H5Tset_cset(atype_mem,H5T_CSET_ASCII);		  
+		    printf("Size = %d\n",attribute_info.data_size);
+		    status = H5Tset_size(atype_mem,attribute_info.data_size);		  
+		    printf("Setting size: status = %d\n",status);
+		    status = H5Aread(attr_id,atype_mem,buffer);
+		    printf("Buffer = %s, status = %d\n",buffer,status);
+
+		    // FIX ME: somehow it is not reading in the currect length
+		    buffer[attribute_info.data_size]='\0';
 		  
-		  strcpy(attribute->value,buffer);
+		    strcpy(attribute->value,buffer);
+		  */
 
-
+		  // New attempt
+		  hid_t type_id =  H5Aget_type(attr_id);
+		  size_t len = H5Tget_size(type_id);
+		  char *str = calloc(len + 1, 1);
+		  H5Aread(attr_id, type_id, str);
+		  printf("Attribute = '%s'\n", str);
+		  strcpy(attribute->value,str);
 		}
 	      
 	      status = H5Tclose(atype_mem);	      
@@ -1721,16 +1734,17 @@ void sdhdf_writeAttribute(sdhdf_fileStruct *outFile,char *dataName,sdhdf_attribu
     {
       stid    = H5Tcopy(H5T_C_S1);
       //  status  = H5Tset_size(stid,H5T_VARIABLE);
+      printf("At this point with result = %s\n",result);
       status  = H5Tset_size(stid,strlen(result));     
       space   = H5Screate(H5S_SCALAR);
       attr    = H5Acreate(dataset_id,attribute->key,stid,space,H5P_DEFAULT,H5P_DEFAULT);
-      //      printf("writeAttribute: Trying to write >%s<\n",result);
+      printf("writeAttribute: Trying to write >%s<\n",result);
       status  = H5Awrite(attr,stid,result);
-      //      printf("writeAttribute: The status after writing is: %d\n",status);
+      printf("writeAttribute: The status after writing is: %d\n",status);
       H5Dclose(dataset_id);
       H5Tclose(memtype);
-      
       H5Aclose(attr);
+      H5Sclose(space);
     }
   else if (attribute->attributeType==1)
     {
@@ -1747,10 +1761,10 @@ void sdhdf_writeAttribute(sdhdf_fileStruct *outFile,char *dataName,sdhdf_attribu
       //      attr    = H5Acreate(dataset_id,attribute->key,stid,space,H5P_DEFAULT,H5P_DEFAULT);
       attr    = H5Acreate(dataset_id,attribute->key,H5T_NATIVE_FLOAT,space,H5P_DEFAULT,H5P_DEFAULT);
 
-      //      printf("writeAttribute: Trying to write >%s<\n",result);
+      printf("2writeAttribute: Trying to write >%s<\n",result);
       status  = H5Awrite(attr,H5T_NATIVE_FLOAT,&(attribute->fvalue));
       //      status  = H5Awrite(attr,stid,result);
-      //      printf("writeAttribute: The status after writing is: %d\n",status);
+      printf("2writeAttribute: The status after writing is: %d\n",status);
 
       H5Dclose(dataset_id);
       H5Tclose(memtype);

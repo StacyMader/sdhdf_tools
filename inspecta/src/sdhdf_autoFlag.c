@@ -43,7 +43,7 @@
 void flagDataPoint(sdhdf_fileStruct *inFile,int b,int i,int j,int s);
 void flagPersistentRFI(sdhdf_fileStruct *inFile,sdhdf_rfi *rfi,int nRFI,int b,int i);
 void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rfi,int nTransientRFI,int b,int i);
-void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i);
+void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i,int inverse,int eachPol,int *spectraChanged);
 void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i);
 
 void help()
@@ -58,9 +58,18 @@ void help()
   printf("-e <extension>      Output file extension\n");
   printf("-persistent         Flag persistent RFI\n");
   printf("-transient          Flag transient RFI\n");
-  printf("-autoFlagDump       ?? \n");
-  printf("-flag               ?? \n");
+  printf("-autoFlagDump <X>   Flag spectral dumps that deviate by more than X sigma \n");
+  printf("-autoFlagDumpInverse See details on automatic flagging below\n");
+  printf("-autoFlagDumpOnePol See details on automatic flagging below\n");
+  printf("-flag <f0> <f1>     Flag from F0 to F1 MHz \n");
 
+  printf("\n\n");
+  printf("-autoFlagDump <X> is used to identify the average total power levels across a spectrum for all spectral dumps and\n");
+  printf("then to flag any spectral dumps where that average power levels exceeds the mean plus <X> multiplied by the standard\n");
+  printf("deviation of those power levels.  This should be used if the majority of the subintegrations are 'good',\n");
+  printf("but a few are bad. If -autoFlagDumpInverse is used then all subintegrations are flagged apart from those\n");
+  printf("under the average power levels minus the standard deviation multipled by <X>.  This can be used to keep the\n");
+  printf("few good subintegrations if most are bad\n");
   printf("\nExample:\n\n");
   printf("sdhdf_autoFlag -e flag -persistent file.hdf\n\n");
 
@@ -96,6 +105,7 @@ int main(int argc,char *argv[])
   int flagIt;
   int haveFlag;
   int copyType;
+  int autoFlagInverse=0;
   
   float bandEdge=0;
   sdhdf_rfi rfi[MAX_RFI];
@@ -103,7 +113,15 @@ int main(int argc,char *argv[])
   sdhdf_transient_rfi transient_rfi[MAX_RFI];
   char args[MAX_ARGLEN]="";
   int autoFlagDump=0;
+  int autoFlagOnePol=-1;
   float autoFlagDump_sigma=3;
+  int spectraChanged=0;
+  
+  sdhdf_attributes_struct dataAttributes[MAX_ATTRIBUTES];
+  sdhdf_attributes_struct freqAttributes[MAX_ATTRIBUTES];
+  int nDataAttributes=0;
+  int nFreqAttributes=0;
+
   
   if (!(inFile = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct))))
     {
@@ -116,7 +134,7 @@ int main(int argc,char *argv[])
       exit(1);
     }
 
-	if (argc==1)
+  if (argc==1)
     help();
 
   sdhdf_storeArguments(args,MAX_ARGLEN,argc,argv);
@@ -130,6 +148,10 @@ int main(int argc,char *argv[])
       else if (strcasecmp(argv[i],"-resetWeights")==0) {resetWeights=1;}
       else if (strcmp(argv[i],"-narrow")==0) {narrowFlag=1;}
       else if (strcasecmp(argv[i],"-autoFlagDump")==0) {autoFlagDump=1; sscanf(argv[++i],"%f",&autoFlagDump_sigma);}
+      else if (strcasecmp(argv[i],"-autoFlagDumpOnePol")==0)
+	sscanf(argv[++i],"%d",&autoFlagOnePol);
+      else if (strcasecmp(argv[i],"-autoFlagDumpInverse")==0)
+	autoFlagInverse=1;
       else if (strcmp(argv[i],"-h")==0) help();
       else if (strcasecmp(argv[i],"-flag")==0)
 	{
@@ -153,15 +175,19 @@ int main(int argc,char *argv[])
 
       // Copy the input file to the output file
       sdhdf_initialiseFile(outFile);
+      printf("Finished initalise\n");
       sdhdf_openFile(oname,outFile,3);
-
+      printf("Finished file open\n");
       sdhdf_addHistory(inFile->history,inFile->nHistory,"sdhdf_autoFlag","INSPECTA software to add flags automatically",args);
       inFile->nHistory++;
       sdhdf_writeHistory(outFile,inFile->history,inFile->nHistory);
-      
-      sdhdf_copyRemainder(inFile,outFile,0);      
-      sdhdf_loadMetaData(outFile);
+      printf("Finished writeHistory\n");
 
+
+      //      sdhdf_copyRemainder(inFile,outFile,0);      
+      //      printf("Finished copying remainder\n");
+      //      sdhdf_loadMetaData(outFile);
+      //      printf("Finished loading meta data\n");
       // Load the transient and persistent RFI
       if (transientFlag==1)
 	sdhdf_loadTransientRFI(transient_rfi,&nTransientRFI,MAX_RFI,inFile->primary[0].telescope);
@@ -192,23 +218,75 @@ int main(int argc,char *argv[])
 	      if (narrowFlag == 1)
 		flagNarrowRFI(inFile,b,i);
 	      if (autoFlagDump == 1)
-		flagAutoDump(inFile,autoFlagDump_sigma,b,i);
+		flagAutoDump(inFile,autoFlagDump_sigma,b,i,autoFlagInverse,autoFlagOnePol,&spectraChanged);
 	      if (resetWeights==1)
 		{
 		  int k;
 		  for (k=0;k<inFile->beam[b].bandHeader[i].nchan;k++)
 		    inFile->beam[b].bandData[i].astro_data.dataWeights[k] = 1;
 		}
+	      // Write out spectra if they have changed
+	      if (spectraChanged==1)
+		{
+		  float *outVals;
+		  double *freqVals;
+		  int ii,jj,kk;
+		  int nchan,npol,ndump;
+
+		  nchan = inFile->beam[b].bandHeader[i].nchan;
+		  npol  = inFile->beam[b].bandHeader[i].npol;
+		  ndump = inFile->beam[b].bandHeader[i].ndump;
+		  
+		  outVals  = (float *)malloc(sizeof(float)*nchan*npol*ndump);
+		  freqVals = (double *)malloc(sizeof(double)*nchan);
+		  printf("nchan, npol, ndump = %d, %d, %d\n",nchan,npol,ndump);
+		  for (ii=0;ii<ndump;ii++)
+		    {
+		      for (jj=0;jj<npol;jj++)
+			{
+			  for (kk=0;kk<nchan;kk++)
+			    {
+			      if (ii==0 && jj==0)
+				freqVals[kk] = inFile->beam[b].bandData[i].astro_data.freq[kk];
+			      if (jj==0) outVals[ii*npol*nchan+jj*nchan+kk] = inFile->beam[b].bandData[i].astro_data.pol1[ii*nchan+kk];
+			      else if (jj==1) outVals[ii*npol*nchan+jj*nchan+kk] = inFile->beam[b].bandData[i].astro_data.pol2[ii*nchan+kk];
+			      else if (jj==2) outVals[ii*npol*nchan+jj*nchan+kk] = inFile->beam[b].bandData[i].astro_data.pol3[ii*nchan+kk];
+			      else if (jj==3) outVals[ii*npol*nchan+jj*nchan+kk] = inFile->beam[b].bandData[i].astro_data.pol4[ii*nchan+kk];
+			    }
+			}
+		    }
+		  printf("Modified the spectra: re-writing the spectra to disk\n");
+		  sdhdf_copyAttributes(inFile->beam[b].bandData[i].astro_obsHeaderAttr,inFile->beam[b].bandData[i].nAstro_obsHeaderAttributes,dataAttributes,&nDataAttributes);
+		  sdhdf_copyAttributes(inFile->beam[b].bandData[i].astro_obsHeaderAttr_freq,inFile->beam[b].bandData[i].nAstro_obsHeaderAttributes_freq,freqAttributes,&nFreqAttributes);
+		  printf("Writing data %s %s\n",inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label);
+		  sdhdf_writeSpectrumData(outFile,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label,b,i,outVals,
+					  freqVals,1,nchan,1,npol,ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
+		  printf("Finished writing data\n");
+		  free(outVals);
+		  free(freqVals);
+		}
+	      
+
+	    }
+	}
+      printf("Closing input file\n");
+      sdhdf_copyRemainder(inFile,outFile,0);      
+      printf("Finished copying remainder\n");
+      sdhdf_loadMetaData(outFile);
+      printf("Finished loading meta data\n");
+      for (b=0;b<inFile->nBeam;b++)
+	{
+	  for (i=0;i<nband;i++)
+	    {
 	      sdhdf_writeDataWeights(outFile,b,i,inFile->beam[b].bandData[i].astro_data.dataWeights,inFile->beam[b].bandHeader[i].nchan,inFile->beam[b].bandHeader[i].ndump,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label);
 	      sdhdf_writeFlags(outFile,b,i,inFile->beam[b].bandData[i].astro_data.flag,inFile->beam[b].bandHeader[i].nchan,inFile->beam[b].bandHeader[i].ndump,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label);
 	      sdhdf_releaseBandData(inFile,b,i,1);
 	      printf("Complete band %d\n",i);
-	      
 
 	    }
 	  printf("Complete beam %d\n",b);
+
 	}
-      printf("Closing input file\n");
       sdhdf_closeFile(inFile);
       printf("Closing output file\n");
       sdhdf_closeFile(outFile);	  
@@ -227,9 +305,9 @@ void flagDataPoint(sdhdf_fileStruct *inFile,int b,int i,int j,int s)
   inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan]=1;
 }
 
-void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i)
+void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i,int inverse,int eachPol,int *spectraChanged)
 {
-  int s,j,k;
+  int s,j,k,ii;
   float x,x2;
   float v,v2;
   float val;
@@ -248,9 +326,16 @@ void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i)
 	{
 	  if (inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan] == 0)
 	    {
-	      val = (inFile->beam[b].bandData[i].astro_data.pol1[j+s*inFile->beam[b].bandHeader[i].nchan] 
-		     + inFile->beam[b].bandData[i].astro_data.pol2[j+s*inFile->beam[b].bandHeader[i].nchan]);
-	      
+	      if (eachPol==-1)
+		{
+		  val = (inFile->beam[b].bandData[i].astro_data.pol1[j+s*inFile->beam[b].bandHeader[i].nchan] 
+			 + inFile->beam[b].bandData[i].astro_data.pol2[j+s*inFile->beam[b].bandHeader[i].nchan]);
+		}
+	      else if (eachPol==1)
+		val = (inFile->beam[b].bandData[i].astro_data.pol1[j+s*inFile->beam[b].bandHeader[i].nchan]);
+	      else if (eachPol==2)
+		val = (inFile->beam[b].bandData[i].astro_data.pol2[j+s*inFile->beam[b].bandHeader[i].nchan]);
+		       	       		  
 	      x += val;
 	      x2 += pow(val,2);
 	      nc++;
@@ -262,21 +347,49 @@ void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i)
 	  meanVals[s] = mean;
 	  sdev = sqrt(x2/(float)nc - pow(mean,2));
 	}
+      printf("Spectral dump %d mean value = %g\n",s,mean);
       v += mean;
       v2 += pow(mean,2);
     }
   meanDump = v/(float)inFile->beam[b].bandHeader[i].ndump;
   sdevDump = sqrt(v2/(float)inFile->beam[b].bandHeader[i].ndump - pow(meanDump,2));
   printf("Mean/sdev = %g/%g\n",meanDump,sdevDump);
-
+      
   // Now determine what (if anything to flag)
   for (s=0;s<inFile->beam[b].bandHeader[i].ndump;s++)
     { 
-      if (meanVals[s] > meanDump + autoFlagDump_sigma*sdevDump)
+      if (inverse==0) // Flag subintegrations exceeding the threshold value
 	{
-	  printf("Flagging spectral dump %d in band %d because of noise level (deviates by %f sigma)\n",s,i,(meanVals[s]-meanDump)/sdevDump);
-	  for (j=0;j<inFile->beam[b].bandHeader[i].nchan;j++)
-	    inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan] = 1;
+	  if (meanVals[s] > meanDump + autoFlagDump_sigma*sdevDump)
+	    {
+	      printf("Flagging spectral dump %d in band %d because of noise level (deviates by %f sigma)\n",s,i,(meanVals[s]-meanDump)/sdevDump);
+	      for (j=0;j<inFile->beam[b].bandHeader[i].nchan;j++)
+		{
+		  if (eachPol==-1)
+		    inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan] = 1;
+		  else if (eachPol==1) // Zero the corresponding pol
+		    {inFile->beam[b].bandData[i].astro_data.pol1[j+s*inFile->beam[b].bandHeader[i].nchan]=0; *spectraChanged=1;}
+		  else if (eachPol==2) // Zero the corresponding pol
+		    {inFile->beam[b].bandData[i].astro_data.pol2[j+s*inFile->beam[b].bandHeader[i].nchan]=0; *spectraChanged=1;}
+		}
+	    }
+	}
+      else if (inverse==1) // Keep subintegrations below the threshold value
+	{
+	  if (meanVals[s] > meanDump - autoFlagDump_sigma*sdevDump)
+	    {
+	      printf("Flagging spectral dump %d in band %d because of noise level (inverse technique)\n",s,i);
+	      for (j=0;j<inFile->beam[b].bandHeader[i].nchan;j++)
+		{
+		  if (eachPol==-1)
+		    inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan] = 1;
+		  else if (eachPol==1) // Zero the corresponding pol
+		    {inFile->beam[b].bandData[i].astro_data.pol1[j+s*inFile->beam[b].bandHeader[i].nchan]=0; *spectraChanged=1;}
+		  else if (eachPol==2) // Zero the corresponding pol
+		    {inFile->beam[b].bandData[i].astro_data.pol2[j+s*inFile->beam[b].bandHeader[i].nchan]=0; *spectraChanged=1;}		  
+		}
+	    }
+	  
 	}
     }
 }

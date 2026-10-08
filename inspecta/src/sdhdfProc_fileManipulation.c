@@ -220,7 +220,7 @@ void sdhdf_loadBandData2Array(sdhdf_fileStruct *inFile,int beam,int band,int typ
   // astro_data
   if (type==1)
     {
-      printf("Loading attributes with version: %d\n",inFile->primary[0].hdr_prior4);
+      //      printf("Loading attributes with version: %d\n",inFile->primary[0].hdr_prior4);
       sprintf(dataName,"%s/%s/astronomy_data/data",inFile->beamHeader[beam].label,inFile->beam[beam].bandHeader[band].label);      
       dataset_id   = H5Dopen2(inFile->fileID,dataName,H5P_DEFAULT);
       inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes = sdhdf_getNattributes(inFile,dataName);
@@ -276,7 +276,7 @@ void sdhdf_loadFrequency2Array(sdhdf_fileStruct *inFile,int beam,int band,double
 
 
 
-  printf("Loading attributes with version: %d\n",inFile->primary[0].hdr_prior4);
+  //  printf("Loading attributes with version: %d\n",inFile->primary[0].hdr_prior4);
   for (j=0;j<inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq;j++)
     sdhdf_readAttributeFromNum(inFile,dataName,j,&(inFile->beam[beam].bandData[band].astro_obsHeaderAttr_freq[j]));
 
@@ -394,22 +394,22 @@ void sdhdf_loadBandData(sdhdf_fileStruct *inFile,int beam,int band,int type)
 	//	printf("Done loading frequency, ndims = %d\n",ndims);
       }
       // Read attributes
-            printf("Reading attributes\n");
+      //      printf("Reading attributes\n");
       inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq = sdhdf_getNattributes(inFile,dataName);
-            printf("Number of attributes = %d FREQUENCY SECTION\n",inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq);
+      //      printf("Number of attributes = %d FREQUENCY SECTION\n",inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq);
       for (j=0;j<inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq;j++)
       	{
 	  //	  	  printf("key GEORGE loading: j = %d\n",j);
 	  sdhdf_readAttributeFromNum(inFile,dataName,j,&(inFile->beam[beam].bandData[band].astro_obsHeaderAttr_freq[j]));
-	  //	  	  printf("Loaded %d >%s<\n",j,inFile->beam[beam].bandData[band].astro_obsHeaderAttr_freq[j].value);
+	  //	  printf("Loaded %d >%s<\n",j,inFile->beam[beam].bandData[band].astro_obsHeaderAttr_freq[j].value);
       	}
       //                  printf("Done reading freq attributes\n");
       sprintf(dataName,"%s/%s/astronomy_data/data",beamLabel,inFile->beam[beam].bandHeader[band].label);      
 
       // Read attributes
       inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes = sdhdf_getNattributes(inFile,dataName);
-      //            printf("Reading data attributes\n");
-	    //            printf("We have %d\n",inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes);
+      //      printf("Reading data attributes\n");
+      //      printf("We have %d\n",inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes);
 
       //    printf("Reading data attributes\n");
       for (j=0;j< inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes;j++)
@@ -837,11 +837,7 @@ void sdhdf_writeSpectrumData(sdhdf_fileStruct *outFile,char *beamLabel,char *bla
       dset_id = H5Dcreate2(outFile->fileID,dsetName,H5T_NATIVE_FLOAT,dataspace_id,H5P_DEFAULT,H5P_DEFAULT,H5P_DEFAULT);    
       for (i=0;i<nDataAttributes;i++)
 	{
-	  //	  printf("GEORGE: in fileManipulation: writing data attribute\n");
-	  //	  printf("GEORGE: in fileManipulation: %d %d\n",i,nDataAttributes);
-	  //	  printf("GEORGE: in fileManipulation: %s\n",dataAttributes[i].key);
 	  sdhdf_writeAttribute(outFile,dsetName,&dataAttributes[i]); //dataAttributes[i].key,dataAttributes[i].value);
-	  //	  printf("GEORGE: complete writing the attribute\n");
 	}
 
     }
