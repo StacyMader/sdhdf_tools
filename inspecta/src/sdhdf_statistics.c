@@ -136,9 +136,9 @@ int main(int argc,char *argv[])
     }
   if (setFreq==1)
     printf("\n Results for frequency range %g to %g MHz\n\n\n",freq0,freq1);
-  printf("------------------------------------------------------------------------------------------------------\n");
-  printf("Label File Source Dump Mean_pol1 Mean_pol2 Sdev_pol1 Sdev_pol2 Min_pol1 Max_pol1 Min_pol2 Max-Pol2 MJD\n");
-  printf("------------------------------------------------------------------------------------------------------\n");
+  printf("------------------------------------------------------------------------------------------------------------\n");
+  printf("Label File Source Dump Mean_pol1 Mean_pol2 Sdev_pol1 Sdev_pol2 Min_pol1 Max_pol1 Min_pol2 Max-Pol2 MJD DTIME\n");
+  printf("------------------------------------------------------------------------------------------------------------\n");
   
   for (i=0;i<inFiles;i++)
     {
@@ -208,7 +208,7 @@ int main(int argc,char *argv[])
 	    sdev1 = sqrt(1.0/(double)np * sx_2 - pow(1.0/(double)np * sx,2));
 	    sdev2 = sqrt(1.0/(double)np * sx2_2 - pow(1.0/(double)np * sx2,2));
 	    
-	    printf("[stats] %s %s %d %g %g %g %g %g %g %g %g %.5f\n",inFile->fname,inFile->beamHeader[0].source,l,mean1,mean2,sdev1,sdev2,min1,max1,min2,max2,inFile->beam[0].bandData[j].astro_obsHeader[l].mjd+inFile->beam[0].bandData[j].astro_obsHeader[l].fractional_mjd);	  
+	    printf("[stats] %s %s %d %g %g %g %g %g %g %g %g %.5f %3f\n",inFile->fname,inFile->beamHeader[0].source,l,mean1,mean2,sdev1,sdev2,min1,max1,min2,max2,inFile->beam[0].bandData[j].astro_obsHeader[l].mjd+inFile->beam[0].bandData[j].astro_obsHeader[l].fractional_mjd,inFile->beam[0].bandData[j].astro_obsHeader[l].dtime);	  
 	    if (scaleRMS == 1)
 	      {
 		float calcVals1[nc],calcVals2[nc];

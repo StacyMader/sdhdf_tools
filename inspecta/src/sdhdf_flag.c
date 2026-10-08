@@ -63,8 +63,8 @@ void help()
   printf("\n\n");
   printf("The plot is interactive and the following commands are available\n\n");
   
-  printf("1        Select only polarisation channel 1\n");
-  printf("2        Select only polarisation channel 2\n");
+  printf("1        Select only polarisation channel 1, currently used only for the 'H' option\n");
+  printf("2        Select only polarisation channel 2, currently used only for the 'H' option\n");
   printf("+        Move to next spectral dump\n");
   printf("-        Move to previous spectral dump\n");
   printf(">        Move to next sub-band\n");
@@ -228,7 +228,6 @@ void doPlot(sdhdf_fileStruct *inFile,int ibeam)
 	  }
 	for (i=0;i<nchan;i++)
 	  {
-	    // FIX ME: using [0] for frequency dump
 	    px[i]  = inFile->beam[ibeam].bandData[iband].astro_data.freq[i];
 	    py1[i] = inFile->beam[ibeam].bandData[iband].astro_data.pol1[i+idump*nchan];
 	    py2[i] = inFile->beam[ibeam].bandData[iband].astro_data.pol2[i+idump*nchan];
@@ -321,8 +320,8 @@ void doPlot(sdhdf_fileStruct *inFile,int ibeam)
 
     cpgsfs(3);
     cpgsci(5);
-    for (i=0;i<nFlagRegion;i++)
-      cpgrect(pf1[i],pf2[i],miny,maxy);
+    //    for (i=0;i<nFlagRegion;i++)
+    //      cpgrect(pf1[i],pf2[i],miny,maxy);
     cpgsci(1);
     cpgsfs(1);
 
@@ -572,7 +571,7 @@ void doPlot(sdhdf_fileStruct *inFile,int ibeam)
 	float new_maxy = maxy;
 	needSave=1;
 	printf("Polarisation selection = %d\n",selectPol);
-
+	printf("min, max = %g %g\n",minx,maxx);
 	plotX = (float *)malloc(sizeof(float)*max_nchan);
 	plotY = (float *)malloc(sizeof(float)*max_nchan);
 	plotI = (int *)malloc(sizeof(int)*max_nchan);
@@ -582,10 +581,8 @@ void doPlot(sdhdf_fileStruct *inFile,int ibeam)
 	  {
 	    for (j=0;j<inFile->beam[ibeam].bandHeader[i].nchan;j++)
 	      {
-		// FIX ME: using [0] for frequency dump
 		if (inFile->beam[ibeam].bandData[i].astro_data.freq[j] >= minx && inFile->beam[ibeam].bandData[i].astro_data.freq[j] <= maxx)
 		  {
-		    // FIX ME: using [0] for frequency dump
 		    plotX[nPlot] = inFile->beam[ibeam].bandData[i].astro_data.freq[j];
 		    if (selectPol == 1) {plotY[nPlot] = inFile->beam[ibeam].bandData[i].astro_data.pol1[j+idump*nchan];}
 		    else if (selectPol == 2) {plotY[nPlot] = inFile->beam[ibeam].bandData[i].astro_data.pol2[j+idump*nchan];}
@@ -627,6 +624,7 @@ void doPlot(sdhdf_fileStruct *inFile,int ibeam)
 	  cpgband(5,0,mx,my,&mx2,&my2,&key);
 	  if (key=='A') // Mouse click
 	    {
+	      printf("Zapping All Dumps = %d\n",zapAllDumps);
 	      for (i=0;i<nPlot;i++)
 		{
 		  if (plotY[i] > my2)

@@ -33,7 +33,7 @@
 
 #define VNUM "v2.0"
 #define MAX_HLINE 16
-#define MAX_VLINE 16
+#define MAX_VLINE 1024
 
 void drawIncludeWeights(int nchan,float *freq,float *pol,float *wt);
 void drawMolecularLine(float freq,char *label,float minX,float maxX,float minY,float maxY);
@@ -53,6 +53,7 @@ void help()
   printf("-beam <val>         Select beam number\n");
   printf("-bl <f0> <f1>       Set baseline between f0 and f1 MHz\n");
   printf("-ch <chSize>        Character size\n");
+  printf("-comb <f0> <df> <n> Draw a comb from f0 with n steps of df\n");
   printf("-f0 <freq0>         Start frequency (should be within specified band)\n");
   printf("-f1 <freq1>         End frequency (should be within specified band)\n");
   printf("-f <filename>       SDHDF file corresponding to observations\n");
@@ -101,7 +102,7 @@ int main(int argc,char *argv[])
   int flipV = 0;
   float hline[MAX_HLINE];
   int nHline=0;
-  float vline[MAX_HLINE];
+  float vline[MAX_VLINE];
   int nVline=0;
   float chSize=1.4;
   float labelChSize=1.4;
@@ -184,6 +185,17 @@ int main(int argc,char *argv[])
 	{
 	  sscanf(argv[++i],"%f",&vline[nVline]);
 	  nVline++;
+	}
+      else if (strcmp(argv[i],"-comb")==0)
+	{
+	  float f0,df;
+	  int ncomb=0,ii;
+	  //  printf("-comb <f0> <df> <n> Draw a comb from f0 with n steps of df\n");
+	  sscanf(argv[++i],"%f",&f0);
+	  sscanf(argv[++i],"%f",&df);
+	  sscanf(argv[++i],"%d",&ncomb);
+	  for (ii=0;ii<ncomb;ii++)
+	    vline[nVline++] = f0+df*ii;
 	}
       else if (strcasecmp(argv[i],"-rlcp")==0)
 	rlcp = 1;

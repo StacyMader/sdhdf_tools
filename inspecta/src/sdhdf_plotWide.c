@@ -99,7 +99,7 @@ int main(int argc,char *argv[])
   int        idump,iband,ibeam;
   float f0=-1,f1=-1;
   float overlay[MAX_OVERLAY_COEFF];
-  int nOverlay;
+  int nOverlay=0;
   int av=0;
   int sump=0;
   int nx=1;

@@ -174,10 +174,10 @@ int main(int argc,char *argv[])
 	    {
 	      for (kk=0;kk<nchan;kk++)
 		{
-		  outArr[k*npol*nchan + 0*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol1[kk];
-		  outArr[k*npol*nchan + 1*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol2[kk];
-		  outArr[k*npol*nchan + 2*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol3[kk];
-		  outArr[k*npol*nchan + 3*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol4[kk];
+		  outArr[k*npol*nchan + 0*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol1[k*nchan+kk];
+		  outArr[k*npol*nchan + 1*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol2[k*nchan+kk];
+		  outArr[k*npol*nchan + 2*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol3[k*nchan+kk];
+		  outArr[k*npol*nchan + 3*nchan + kk] = inFile->beam[ibeam].bandData[j].astro_data.pol4[k*nchan+kk];
 		}
 	    }
 	  sdhdf_replaceSpectrumData(outFile,inFile->beam[ibeam].bandHeader[j].label,inFile->beamHeader[ibeam].label,j,outArr,ndump,npol,nchan);

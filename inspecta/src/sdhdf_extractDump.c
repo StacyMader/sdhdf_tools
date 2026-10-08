@@ -32,6 +32,7 @@
 
 #define VNUM "v2.0"
 #define MAX_BANDS 26     // FIX THIS
+#define MAX_DUMPS 4096
 
 //
 // Note that the spectral dump number may be different for different subbands
@@ -49,6 +50,7 @@ void help()
   printf("-h                   This help\n");
   printf("-b <num>             Beam number\n");
   printf("-d <num>             Spectral dump number to extract (note this can be used multiple times)\n");
+  printf("-dr <v1> <v2>        Extract dumps in the range from v1 to v2 inclusive (this can be used multiple times)\n");
   printf("-e <ext>             Output file extension\n");
 
   printf("\nExample:\n\n");
@@ -66,13 +68,11 @@ int main(int argc,char *argv[])
   char oname[MAX_STRLEN];
   sdhdf_fileStruct *inFile,*outFile;
   herr_t status;
-  int selectDump[MAX_BANDS];
+  int selectDump[MAX_DUMPS];
   float *outVals,*inData;
   double *freqVals;
   int  nSelectDumps=0;
   int  copySD=0;
-  float fSelect0[MAX_BANDS];
-  float fSelect1[MAX_BANDS];
   int zoomBand=0;
   sdhdf_obsParamsStruct *outObsParams;
   sdhdf_bandHeaderStruct *outBandParams,*outCalBandParams,*inBandParams,*inCalBandParams;
@@ -84,6 +84,11 @@ int main(int argc,char *argv[])
   int nDataAttributes=0;
   int nFreqAttributes=0;
   int selectBeam=-1;
+
+  int haveWeights=0;
+  int haveFlags=0;
+  unsigned char *out_flags,*in_flags;
+  float *out_wts,*in_wts;
   
   long npol,ndump,out_ndump,out_ndump_num;
   float *out_data;
@@ -114,7 +119,16 @@ int main(int argc,char *argv[])
 	{help(); exit(1);}
       else if (strcmp(argv[i],"-d")==0)
 	sscanf(argv[++i],"%d",&selectDump[nSelectDumps++]);
-      else if (strcmp(argv[i],"-b")==0)
+      else if (strcmp(argv[i],"-dr")==0)
+	{
+	  int d1,d2,kk;
+	  
+	  sscanf(argv[++i],"%d",&d1);
+	  sscanf(argv[++i],"%d",&d2);
+	  for (kk=d1;kk<=d2;kk++)
+	    selectDump[nSelectDumps++] = kk;
+	}
+	else if (strcmp(argv[i],"-b")==0)
 	sscanf(argv[++i],"%d",&selectBeam);
       else
 	{
@@ -168,6 +182,16 @@ int main(int argc,char *argv[])
 		      out_freq = (double *)malloc(sizeof(double)*nchan);
 		      
 		      sdhdf_loadBandData(inFile,b,i,1);
+
+		      out_wts   = (float *)malloc(sizeof(float)*nSelectDumps*nchan);
+		      in_wts    = (float *)malloc(sizeof(float)*ndump*nchan);
+		      out_flags = (unsigned char *)malloc(sizeof(unsigned char)*nSelectDumps*nchan);
+		      in_flags  = (unsigned char *)malloc(sizeof(unsigned char)*ndump*nchan);
+
+		      haveWeights = sdhdf_loadWeights2Array(inFile,b,i,in_wts);
+		      haveFlags = sdhdf_loadFlags2Array(inFile,b,i,in_flags);
+		      printf("Have weights and flags = %d %d\n",haveWeights,haveFlags);
+		      
 		      for (j=0;j<nchan;j++)
 			out_freq[j] = inFile->beam[b].bandData[i].astro_data.freq[j]; // FIX ME: DUMP FOR FREQ AXIS
 		      out_ndump_num=0;
@@ -178,9 +202,14 @@ int main(int argc,char *argv[])
 			    {
 			      if (selectDump[jj]==j)
 				{
-				  printf("Copying subband %d\n",j);
+				  printf("Copying spectral dump %d, npol = %d\n",j,npol);
 				  for (kk=0;kk<nchan;kk++)
 				    {
+				      if (haveWeights==1)
+					out_wts[jj*nchan+kk] = in_wts[selectDump[jj]*nchan+kk];
+				      if (haveFlags==1)
+					out_flags[jj*nchan+kk] = in_flags[selectDump[jj]*nchan+kk];
+					
 				      if (npol==1)
 					out_data[kk+out_ndump_num*nchan]         = inFile->beam[b].bandData[i].astro_data.pol1[kk+j*nchan];
 				      else if (npol==2)
@@ -206,11 +235,19 @@ int main(int argc,char *argv[])
 
 		      // For now just picking one frequency dump for output! ** FIX ME
 		      sdhdf_writeSpectrumData(outFile,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label,b,i,out_data,out_freq,1,nchan,1,npol,out_ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
+		      if (haveWeights==1)
+			sdhdf_writeDataWeights(outFile,b,i,out_wts,inFile->beam[b].bandHeader[i].nchan,out_ndump,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label);
+		      if (haveFlags==1)
+			sdhdf_writeFlags(outFile,b,i,out_flags,inFile->beam[b].bandHeader[i].nchan,out_ndump,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label);
+			
 		      printf("Writing obs params\n");
 		      sdhdf_writeObsParams(outFile,inFile->beam[b].bandHeader[i].label,inFile->beamHeader[b].label,i,outObsParams,out_ndump,1,inFile->primary[0].hdr_defn_version);
 		      printf("Releasing data\n");
 		      sdhdf_releaseBandData(inFile,b,ii,1);		  
 
+		      free(out_wts); free(in_wts);
+		      free(out_flags); free(in_flags);
+		      
 		      free(outObsParams);
 		      inBandParams[i].ndump = out_ndump;
 		    }
