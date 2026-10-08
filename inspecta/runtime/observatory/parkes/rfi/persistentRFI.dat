@@ -23,7 +23,7 @@
 1 Parkes UWL	1081.7  1088		0	999999 Aliased signal (should be to 1086.7?)
 1 Parkes UWL    1720    1736.2 		0	999999 Aliased signal
 1 Parkes all	1805    1825		0 	999999 Telstra transmission tower
-1 Parkes all    1824    1845            58000   999999 Transmission tower -- CHECK WHEN SWITCHED ON
+1 Parkes all    1824    1845            58000   999999 Transmission tower 
 1 Parkes all	1845    1865		0 	999999 Optus transmission tower
 1 Parkes UWL    1919.9  1920.1          0       999999 Digitiser related signal always present
 1 Parkes UWL    1973.7  1991.0 		0	999999 Aliased signal
