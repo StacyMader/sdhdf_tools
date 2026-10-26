@@ -917,7 +917,10 @@ void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *ob
 	  exit(1);
 	}
     }
-  sprintf(fname,"%s/observatory/%s/calibration/%s/%s",runtimeDir,observatory,rcvr,fluxCalFile);
+  if (strchr(fluxCalFile,'/')) // a path: use it as given
+    snprintf(fname,sizeof(fname),"%s",fluxCalFile);
+  else
+    sprintf(fname,"%s/observatory/%s/calibration/%s/%s",runtimeDir,observatory,rcvr,fluxCalFile);
   printf("Opening: %s\n",fname);
   
   fits_open_file(&fptr,fname,READONLY,&status);
