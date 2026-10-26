@@ -47,7 +47,10 @@ void help()
   printf("-off <filename>   SDHDF file corresponding to 'OFF' source pointing\n");
   printf("-o <filename>     Output SDHDF file containing (ON-OFF)/OFF\n");
   printf("-subtract         Format ON-OFF, instead of (ON-OFF)/OFF\n");
-  
+  printf("\nEvery ON spectral dump is processed. The OFF must have 1 dump (used for every ON dump)\n");
+  printf("or the same number as the ON (paired dump by dump). OFF bands are matched to ON bands by\n");
+  printf("frequency. Output flags are the ON and OFF flags combined, plus any channel with no finite result.\n");
+
   printf("\nExample:\n\n");
   printf("sdhdf_onoff -on on.hdf.T -off off.hdf.T -o diff.hdf\n");
   
@@ -55,6 +58,7 @@ void help()
 }
 
 void determineOffSourceScale(float *freqOffScl,float *offSclA,float *offSclB,int n,double freq,float *sclA2,float *sclB2);
+int findMatchingBand(sdhdf_fileStruct *onFile,sdhdf_fileStruct *offFile,int b,int i);
 
 int main(int argc,char *argv[])
 {
@@ -75,10 +79,6 @@ int main(int argc,char *argv[])
   //  spectralDumpStruct spectrumOn;
   //  spectralDumpStruct spectrumOff;
   float *out_data;
-  float on_pol1,off_pol1;
-  float on_pol2,off_pol2;
-  float on_pol3,off_pol3;
-  float on_pol4,off_pol4;
   double *freq;
   long nchan,npol,ndump;
   float sclA=1.0;
@@ -212,141 +212,107 @@ int main(int argc,char *argv[])
       sdhdf_openFile(fnameOff[ii],offFile,1);
       sdhdf_loadMetaData(onFile);
       sdhdf_loadMetaData(offFile);
-      // Should do checks for: (NOT DOING YET)
-      // 1) ASSUMING NDUMP = 1 --- NEED TO FIX THIS!!!
-      // 2) number of channels same between files
-      
-      //  inBandParams = (sdhdf_bandHeaderStruct *)malloc(sizeof(sdhdf_bandHeaderStruct)*onFile->nBands);      
-      //  sdhdf_loadBandMetadataStruct(onFile,inBandParams);
+      if (offFile->nBeam < onFile->nBeam)
+	{
+	  printf("ERROR: OFF file %s has %d beam(s), ON file %s has %d\n",fnameOff[ii],offFile->nBeam,fnameOn[ii],onFile->nBeam);
+	  exit(1);
+	}
       for (b=0;b<onFile->nBeam;b++)
 	{
 	  for (i=0;i<onFile->beam[b].nBand;i++)
 	    {
+	      int j,d,dOff,ndumpOff;
+	      unsigned char *out_flag;
+	      float *onP[4],*offP[4];
+	      sdhdf_spectralDumpsStruct *on,*off;
+
 	      printf("Processing band: %d\n",i);
-	      nchan = onFile->beam[b].bandHeader[i].nchan;
-	      npol  = onFile->beam[b].bandHeader[i].npol;
-	      ndump = 1; //onFile->beam[b].bandHeader[i].ndump;
-	      out_data = (float *)malloc(sizeof(float)*nchan*npol*ndump);
-	      freq = (double *)malloc(sizeof(double)*nchan);      
-	      sdhdf_loadBandData(onFile,b,i,1);
-	      sdhdf_loadBandData(offFile,b,i,1);
-	      /* FIX ME
-		 sdhdf_loadFrequencyAttributes(onFile,i);
-		 sdhdf_loadDataAttributes(onFile,i);
-		 strcpy(outFile->frequency_attr.frame,onFile->frequency_attr.frame);
-		 strcpy(outFile->frequency_attr.unit,onFile->frequency_attr.unit);
-		 strcpy(outFile->data_attr.unit,onFile->data_attr.unit);
-	      */
-	      for (k=0;k<nchan;k++)		
-		freq[k] = onFile->beam[b].bandData[i].astro_data.freq[k];  // FIX ME: DUMP FOR FREQ AXIS
-	      for (k=0;k<nchan;k++)
+	      j = findMatchingBand(onFile,offFile,b,i);
+	      if (j < 0)
 		{
-		  // 0 here should be the spectral dump number
-		  if (npol==1)	   
-		    {
-		      on_pol1  = onFile->beam[b].bandData[i].astro_data.pol1[k];
-		      off_pol1 = offFile->beam[b].bandData[i].astro_data.pol1[k];
+		  printf("ERROR: no band in OFF file %s matches ON band %s (%.6f-%.6f MHz, %d channels)\n",fnameOff[ii],
+			 onFile->beam[b].bandHeader[i].label,onFile->beam[b].bandHeader[i].f0,onFile->beam[b].bandHeader[i].f1,
+			 onFile->beam[b].bandHeader[i].nchan);
+		  exit(1);
+		}
+	      nchan    = onFile->beam[b].bandHeader[i].nchan;
+	      npol     = onFile->beam[b].bandHeader[i].npol;
+	      ndump    = onFile->beam[b].bandHeader[i].ndump;
+	      ndumpOff = offFile->beam[b].bandHeader[j].ndump;
+	      // The OFF is either one reference spectrum for every ON dump, or paired with the ON dump by dump
+	      if (ndumpOff != 1 && ndumpOff != ndump)
+		{
+		  printf("ERROR: OFF band %s has %d dumps, ON band %s has %d. Need 1 OFF dump (e.g. sdhdf_modify -T) or the same number\n",
+			 offFile->beam[b].bandHeader[j].label,ndumpOff,onFile->beam[b].bandHeader[i].label,(int)ndump);
+		  exit(1);
+		}
+	      if (offFile->beam[b].bandHeader[j].npol != npol)
+		{
+		  printf("ERROR: OFF band %s has %d polarisations, ON band %s has %d\n",offFile->beam[b].bandHeader[j].label,
+			 offFile->beam[b].bandHeader[j].npol,onFile->beam[b].bandHeader[i].label,(int)npol);
+		  exit(1);
+		}
+	      out_data = (float *)malloc(sizeof(float)*nchan*npol*ndump);
+	      out_flag = (unsigned char *)malloc(sizeof(unsigned char)*nchan*ndump);
+	      sdhdf_loadBandData(onFile,b,i,1);
+	      sdhdf_loadBandData(offFile,b,j,1);
+	      on  = &(onFile->beam[b].bandData[i].astro_data);
+	      off = &(offFile->beam[b].bandData[j].astro_data);
+	      onP[0] = on->pol1;   onP[1] = on->pol2;   onP[2] = on->pol3;   onP[3] = on->pol4;
+	      offP[0] = off->pol1; offP[1] = off->pol2; offP[2] = off->pol3; offP[3] = off->pol4;
+	      freq = on->freq;
 
-		      if (procType==1)			
-			out_data[k+0*npol*nchan]         = sclA*(on_pol1-off_pol1)/off_pol1;
-		      else if (procType==2)
-			out_data[k+0*npol*nchan]         = sclA*(on_pol1-off_pol1);
-		      else if (procType==3)
-			out_data[k+0*npol*nchan]         = sclA*on_pol1/(off_pol1-on_pol1);
-		      else
-			out_data[k+0*npol*nchan]         = sclA*on_pol1/(off_pol1);
-			
-		    }
-		  else if (npol == 2)
+	      for (d=0;d<ndump;d++)
+		{
+		  dOff = (ndumpOff == 1) ? 0 : d;
+		  for (k=0;k<nchan;k++)
 		    {
-		      on_pol1 = onFile->beam[b].bandData[i].astro_data.pol1[k];
-		      on_pol2 = onFile->beam[b].bandData[i].astro_data.pol2[k];
-		      off_pol1 = offFile->beam[b].bandData[i].astro_data.pol1[k];
-		      off_pol2 = offFile->beam[b].bandData[i].astro_data.pol2[k];
+		      long io   = (long)d*nchan + k;
+		      long iOff = (long)dOff*nchan + k;
+		      unsigned char flag = (on->flag[io] || off->flag[iOff]) ? 1 : 0;
 
-		      if (procType==1)
-			{
-			  out_data[k+0*npol*nchan]         = sclA*(on_pol1-off_pol1)/off_pol1;
-			  out_data[k+0*npol*nchan+nchan]   = sclB*(on_pol2-off_pol2)/off_pol2;
-			}
-		      else if (procType==2)
-			{
-			  out_data[k+0*npol*nchan]         = sclA*(on_pol1-off_pol1);
-			  out_data[k+0*npol*nchan+nchan]   = sclB*(on_pol2-off_pol2);
-			}
-		      else if (procType==3)
-			{
-			  out_data[k+0*npol*nchan]         = sclA*on_pol1/(off_pol1-on_pol1);
-			  out_data[k+0*npol*nchan+nchan]   = sclB*on_pol2/(off_pol2-on_pol2);
-			}
-		      else
-			{
-			  out_data[k+0*npol*nchan]         = sclA*on_pol1/(off_pol1);
-			  out_data[k+0*npol*nchan+nchan]   = sclB*on_pol2/(off_pol2);
-			}
-			
-		      
-		    }
-		  else
-		    {
-		      on_pol1 = onFile->beam[b].bandData[i].astro_data.pol1[k];
-		      on_pol2 = onFile->beam[b].bandData[i].astro_data.pol2[k];
-		      on_pol3 = onFile->beam[b].bandData[i].astro_data.pol3[k];
-		      on_pol4 = onFile->beam[b].bandData[i].astro_data.pol4[k];
-
-		      off_pol1 = offFile->beam[b].bandData[i].astro_data.pol1[k];
-		      off_pol2 = offFile->beam[b].bandData[i].astro_data.pol2[k];
-		      off_pol3 = offFile->beam[b].bandData[i].astro_data.pol3[k];
-		      off_pol4 = offFile->beam[b].bandData[i].astro_data.pol4[k];
 		      sclA2=sclB2 = 1.0;
-		      if (nOffScl>0)
+		      if (npol > 2 && nOffScl>0)
 			determineOffSourceScale(freqOffScl,offSclA,offSclB,nOffScl,freq[k],&sclA2,&sclB2);
-		      
-		      if (procType==1)
+		      for (p=0;p<npol;p++)
 			{
-			  out_data[k+0*npol*nchan]         = sclA2*sclA*(on_pol1-off_pol1)/off_pol1;
-			  out_data[k+0*npol*nchan+nchan]   = sclB2*sclB*(on_pol2-off_pol2)/off_pol2;
-			  out_data[k+0*npol*nchan+2*nchan] = (on_pol3-off_pol3)/off_pol3;
-			  out_data[k+0*npol*nchan+3*nchan] = (on_pol4-off_pol4)/off_pol4;
+			  // Scale factors apply to the two auto-correlations only, as before
+			  float scl = (p==0) ? sclA2*sclA : ((p==1) ? sclB2*sclB : 1.0);
+			  float onV  = onP[p][io];
+			  float offV = offP[p][iOff];
+			  float v;
+
+			  if (procType==1)
+			    v = scl*(onV-offV)/offV;
+			  else if (procType==2)
+			    v = scl*(onV-offV);
+			  else if (procType==3)
+			    v = scl*onV/(offV-onV);
+			  else
+			    v = scl*onV/offV;
+			  if (!isfinite(v)) // e.g. a zero OFF channel: no valid result here
+			    {
+			      v = 0;
+			      flag = 1;
+			    }
+			  out_data[(long)d*npol*nchan + (long)p*nchan + k] = v;
 			}
-		      else if (procType==2)
-   			{
-			  out_data[k+0*npol*nchan]         = sclA2*sclA*(on_pol1-off_pol1);
-			  out_data[k+0*npol*nchan+nchan]   = sclB2*sclB*(on_pol2-off_pol2);
-			  out_data[k+0*npol*nchan+2*nchan] = (on_pol3-off_pol3);
-			  out_data[k+0*npol*nchan+3*nchan] = (on_pol4-off_pol4);
-			}
-		      else if (procType==3)
-			{
-			  out_data[k+0*npol*nchan]         = sclA2*sclA*on_pol1/(off_pol1-on_pol1);
-			  out_data[k+0*npol*nchan+nchan]   = sclB2*sclB*on_pol2/(off_pol2-on_pol2);
-			  out_data[k+0*npol*nchan+2*nchan] = on_pol3/(off_pol3-on_pol3);
-			  out_data[k+0*npol*nchan+3*nchan] = on_pol4/(off_pol4-on_pol4);
-			}
-		      else
-			{
-			  out_data[k+0*npol*nchan]         = sclA2*sclA*on_pol1/(off_pol1);
-			  out_data[k+0*npol*nchan+nchan]   = sclB2*sclB*on_pol2/(off_pol2);
-			  out_data[k+0*npol*nchan+2*nchan] = on_pol3/(off_pol3);
-			  out_data[k+0*npol*nchan+3*nchan] = on_pol4/(off_pol4);
-			}
+		      out_flag[io] = flag;
 		    }
-		      //	  printf("DIFF =  %g %g %g %g\n",freq[k],on_pol1,off_pol1,(on_pol1-off_pol1)/off_pol1);
-	      
-	      // 0 should be replaced by dump number
 		}
 
 	      // Note that this is getting the attributes from the ON file -- really should check if they are the same as in the OFF file
 	      sdhdf_copyAttributes(onFile->beam[b].bandData[i].astro_obsHeaderAttr,onFile->beam[b].bandData[i].nAstro_obsHeaderAttributes,dataAttributes,&nDataAttributes);
-	      sdhdf_copyAttributes(onFile->beam[b].bandData[i].astro_obsHeaderAttr_freq,onFile->beam[b].bandData[i].nAstro_obsHeaderAttributes_freq,freqAttributes,&nFreqAttributes);	  
+	      sdhdf_copyAttributes(onFile->beam[b].bandData[i].astro_obsHeaderAttr_freq,onFile->beam[b].bandData[i].nAstro_obsHeaderAttributes_freq,freqAttributes,&nFreqAttributes);
+
+	      sdhdf_writeSpectrumData(outFile,onFile->beamHeader[b].label,onFile->beam[b].bandHeader[i].label,b,i,out_data,freq,on->nFreqDumps,nchan,1,npol,ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
+	      // Written here so that sdhdf_copyRemainder() does not copy the ON-only flags over them
+	      sdhdf_writeFlags(outFile,b,i,out_flag,nchan,ndump,onFile->beamHeader[b].label,onFile->beam[b].bandHeader[i].label);
 
 	      sdhdf_releaseBandData(onFile,b,i,1);
-	      sdhdf_releaseBandData(offFile,b,i,1);
-
-	      // FIX ME: Only sending 1 frequency channel through
-	      sdhdf_writeSpectrumData(outFile,onFile->beamHeader[b].label,onFile->beam[b].bandHeader[i].label,b,i,out_data,freq,1,nchan,1,npol,ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
+	      sdhdf_releaseBandData(offFile,b,j,1);
 	      free(out_data);
-	      free(freq);
+	      free(out_flag);
 	    }
 	}
       sdhdf_writeHistory(outFile,onFile->history,onFile->nHistory);  
@@ -369,6 +335,28 @@ int main(int argc,char *argv[])
 
 
 
+}
+
+// The OFF band covering the same frequencies with the same channelisation as ON band i
+// (beam b), or -1. Bands are matched by frequency, not position: the ON and OFF files
+// can record different band sets (e.g. 5 zoom bands against 1)
+int findMatchingBand(sdhdf_fileStruct *onFile,sdhdf_fileStruct *offFile,int b,int i)
+{
+  int j,jj;
+  sdhdf_bandHeaderStruct *on = &(onFile->beam[b].bandHeader[i]);
+  double chbw = fabs(on->f1 - on->f0)/on->nchan;
+
+  for (jj=-1;jj<offFile->beam[b].nBand;jj++)
+    {
+      sdhdf_bandHeaderStruct *off;
+      j = (jj<0) ? i : jj; // try the same band number first
+      if (j >= offFile->beam[b].nBand)
+	continue;
+      off = &(offFile->beam[b].bandHeader[j]);
+      if (off->nchan == on->nchan && fabs(off->f0 - on->f0) < chbw && fabs(off->f1 - on->f1) < chbw)
+	return j;
+    }
+  return -1;
 }
 
 void determineOffSourceScale(float *freqOffScl,float *offSclA,float *offSclB,int n,double freq,float *sclA2,float *sclB2)
