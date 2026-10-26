@@ -46,6 +46,19 @@ void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rf
 void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i);
 void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i);
 
+// Channel flags of one band of a -from file: a channel counts as flagged if it is flagged
+// in any spectral dump. The frequency axis is stored as first channel + spacing
+typedef struct fromBandStruct {
+  int beam;
+  int nchan;
+  double f0;
+  double df;
+  unsigned char *flag;
+} fromBandStruct;
+
+fromBandStruct *loadFromFlags(char *fname,int *nFromBand);
+void flagFromFile(sdhdf_fileStruct *inFile,fromBandStruct *from,int nFromBand,int b,int i);
+
 void help()
 {
   printf("\nsdhdf_autoFlag:     %s\n",VNUM);
@@ -60,6 +73,10 @@ void help()
   printf("-transient          Flag transient RFI\n");
   printf("-autoFlagDump       ?? \n");
   printf("-flag               ?? \n");
+  printf("-from <filename>    Copy the flags from this file: a channel is flagged if the channel\n");
+  printf("                    at the same frequency (same beam) is flagged in any of its spectral\n");
+  printf("                    dumps. Matched by frequency, so the file can have different bands,\n");
+  printf("                    dumps or channel widths (e.g. a flagged sdhdf_sum output)\n");
 
   printf("\nExample:\n\n");
   printf("sdhdf_autoFlag -e flag -persistent file.hdf\n\n");
@@ -104,7 +121,10 @@ int main(int argc,char *argv[])
   char args[MAX_ARGLEN]="";
   int autoFlagDump=0;
   float autoFlagDump_sigma=3;
-  
+  char fromFileName[MAX_STRLEN];
+  fromBandStruct *fromBand=NULL;
+  int nFromBand=0;
+
   if (!(inFile = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct))))
     {
       printf("ERROR: unable to allocate sufficient memory for >inFile<\n");
@@ -122,8 +142,8 @@ int main(int argc,char *argv[])
   sdhdf_storeArguments(args,MAX_ARGLEN,argc,argv);
   for (i=1;i<argc;i++)
     {      
-      //      if (strcmp(argv[i],"-from")==0)	{strcpy(fromFileName,argv[++i]); flagType=1; fromFlag=1;}
-      if (strcmp(argv[i],"-e")==0) strcpy(extension,argv[++i]);
+      if (strcmp(argv[i],"-from")==0)	{strcpy(fromFileName,argv[++i]); fromFlag=1;}
+      else if (strcmp(argv[i],"-e")==0) strcpy(extension,argv[++i]);
       else if (strcmp(argv[i],"-edge")==0) {sscanf(argv[++i],"%f",&bandEdge); bandEdgeFlag=1;}
       else if (strcmp(argv[i],"-persistent")==0) {persistentFlag=1;}
       else if (strcmp(argv[i],"-transient")==0) {transientFlag=1;}
@@ -141,7 +161,13 @@ int main(int argc,char *argv[])
       else
 	strcpy(fname[nFiles++],argv[i]);
     }
-  
+
+  if (fromFlag==1)
+    {
+      fromBand = loadFromFlags(fromFileName,&nFromBand);
+      printf("Loaded flags for %d band(s) from %s\n",nFromBand,fromFileName);
+    }
+
   for (ii=0;ii<nFiles;ii++)
     {
       printf("Processing: %s\n",fname[ii]);
@@ -193,6 +219,8 @@ int main(int argc,char *argv[])
 		flagNarrowRFI(inFile,b,i);
 	      if (autoFlagDump == 1)
 		flagAutoDump(inFile,autoFlagDump_sigma,b,i);
+	      if (fromFlag == 1)
+		flagFromFile(inFile,fromBand,nFromBand,b,i);
 	      if (resetWeights==1)
 		{
 		  int k;
@@ -217,9 +245,88 @@ int main(int argc,char *argv[])
 
   free(inFile);
   free(outFile);
+  for (i=0;i<nFromBand;i++)
+    free(fromBand[i].flag);
+  free(fromBand);
+}
 
-  // FREE THE FROM FILE -- FIX ME!
-  
+fromBandStruct *loadFromFlags(char *fname,int *nFromBand)
+{
+  sdhdf_fileStruct *fromFile;
+  fromBandStruct *from;
+  int b,i,j,s,n=0,nTot=0;
+
+  if (!(fromFile = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct))))
+    {
+      printf("ERROR: unable to allocate sufficient memory for >fromFile<\n");
+      exit(1);
+    }
+  sdhdf_initialiseFile(fromFile);
+  if (sdhdf_openFile(fname,fromFile,1)==-1)
+    {
+      printf("ERROR: unable to open -from file >%s<\n",fname);
+      exit(1);
+    }
+  sdhdf_loadMetaData(fromFile);
+  for (b=0;b<fromFile->nBeam;b++)
+    nTot += fromFile->beam[b].nBand;
+  from = (fromBandStruct *)malloc(sizeof(fromBandStruct)*nTot);
+  for (b=0;b<fromFile->nBeam;b++)
+    {
+      for (i=0;i<fromFile->beam[b].nBand;i++)
+	{
+	  int nchan = fromFile->beam[b].bandHeader[i].nchan;
+	  int ndump = fromFile->beam[b].bandHeader[i].ndump;
+	  sdhdf_spectralDumpsStruct *d;
+
+	  sdhdf_loadBandData(fromFile,b,i,1);
+	  d = &(fromFile->beam[b].bandData[i].astro_data);
+	  from[n].beam  = b;
+	  from[n].nchan = nchan;
+	  from[n].f0    = d->freq[0];
+	  from[n].df    = (nchan > 1) ? (d->freq[nchan-1]-d->freq[0])/(nchan-1) : 0;
+	  from[n].flag  = (unsigned char *)calloc(nchan,sizeof(unsigned char));
+	  for (s=0;s<ndump;s++)
+	    for (j=0;j<nchan;j++)
+	      if (d->flag[(long)s*nchan+j]) from[n].flag[j]=1;
+	  sdhdf_releaseBandData(fromFile,b,i,1);
+	  n++;
+	}
+    }
+  sdhdf_closeFile(fromFile);
+  free(fromFile);
+  *nFromBand = n;
+  return from;
+}
+
+// Flag every channel (all spectral dumps) of band i, beam b whose frequency falls on a
+// flagged channel of the -from file
+void flagFromFile(sdhdf_fileStruct *inFile,fromBandStruct *from,int nFromBand,int b,int i)
+{
+  int j,s,k,nFlag=0;
+  int nchan = inFile->beam[b].bandHeader[i].nchan;
+
+  for (s=0;s<inFile->beam[b].bandHeader[i].ndump;s++)
+    {
+      for (j=0;j<nchan;j++)
+	{
+	  double freq = inFile->beam[b].bandData[i].astro_data.freq[(long)s*nchan+j];
+	  for (k=0;k<nFromBand;k++)
+	    {
+	      long idx;
+	      if (from[k].beam != b || from[k].df == 0) continue;
+	      idx = lround((freq - from[k].f0)/from[k].df);
+	      if (idx < 0 || idx >= from[k].nchan) continue;
+	      if (from[k].flag[idx])
+		{
+		  if (!inFile->beam[b].bandData[i].astro_data.flag[(long)s*nchan+j]) nFlag++;
+		  flagDataPoint(inFile,b,i,j,s);
+		}
+	      break;
+	    }
+	}
+    }
+  printf("Flagged %d channel(s) from the -from file in band %s\n",nFlag,inFile->beam[b].bandHeader[i].label);
 }
 
 void flagDataPoint(sdhdf_fileStruct *inFile,int b,int i,int j,int s)
