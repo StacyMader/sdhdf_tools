@@ -48,7 +48,7 @@
 // type = 1 = time averaging, param1 = number of dumps to average, param2 = 1 = sum, = 2 = average
 // type = 2 = frequency averaging, param2 = number of channels to average, param2 = 1 = sum, = 2 = average
 // type = 3 = polarisation sum (AA + BB)  if param1 = 1, or average (AA+BB)/2 is param1 = 2
-// type = 4 = convert to bary (param1 = 1) or lsr (param1 = 2) with (param2 = 2) or without (param2 = 1) regridding
+// type = 4 = convert to bary (param1 = 1) or lsr (param1 = 2) with (param2 = 2: linear interpolation, param2 = 3: nearest channel) or without (param2 = 1) regridding
 typedef struct commandStruct {
   int type;
   float param1;
@@ -99,6 +99,7 @@ void help()
   printf("-h                This help\n");
   printf("-bary_noregrid    Convert frequency axis to the barycentre\n");
   printf("-bary_regrid      Convert frequency axis to the barycentre and regrid back to the original frequency axis\n");
+  printf("-bary_regrid_nearest As -bary_regrid, but shift by the nearest whole channel (no interpolation)\n");
   printf("-cal              Process the noise source, not the astronomy data\n");
   printf("-e <ext>          Use output file extension <ext>\n");
   printf("-F or -Fsum       Completely sum frequency channels\n");
@@ -107,6 +108,9 @@ void help()
   printf("-favMedian <val>  Average (*un*weighted median) val frequency channels together\n");
   printf("-lsr_noregrid     Convert frequency axis to the LSR\n");
   printf("-lsr_regrid       Convert frequency axis to the LSR and regrid back to the original frequency axis\n");
+  printf("                  (linear interpolation: correlates adjacent channels and smooths narrow lines)\n");
+  printf("-lsr_regrid_nearest As -lsr_regrid, but shift by the nearest whole channel (no interpolation,\n");
+  printf("                  channel noise stays independent; alignment error <= half a channel)\n");
   printf("-p1 or -p1_sum    Summation of P0 and P1\n");
   printf("-p1_av            (P0+P1)/2 \n");
   printf("-singleFreqAxis   Only write out a single frequency dimension (nchan) instead of (ndump x nchan)\n");
@@ -195,6 +199,10 @@ int main(int argc,char *argv[])
 	{commands[nCommands].type=4; commands[nCommands].param1 = 3; commands[nCommands++].param2 = 2;}
       else if (strcmp(argv[i],"-bary_regrid")==0)
 	{commands[nCommands].type=4; commands[nCommands].param1 = 1; commands[nCommands++].param2 = 2;}
+      else if (strcmp(argv[i],"-lsr_regrid_nearest")==0)
+	{commands[nCommands].type=4; commands[nCommands].param1 = 2; commands[nCommands++].param2 = 3;}
+      else if (strcmp(argv[i],"-bary_regrid_nearest")==0)
+	{commands[nCommands].type=4; commands[nCommands].param1 = 1; commands[nCommands++].param2 = 3;}
       else if (strcasecmp(argv[i],"-showVel")==0)
 	showVel=1;
       else if (strcasecmp(argv[i],"-mjdHack")==0)
@@ -911,8 +919,40 @@ void changeFrequencyAxis(dataStruct *in,dataStruct *out,int bary_lsr,int regrid,
 		}
 	      if (verbose==1)
 		printf("Regridding df = %.6f %.6f %.6f %.6f chanbw = %g nchan1 = %d nchan2 = %d deltaI = %d fracDeltaI = %g\n",df,oldFreq,newFreq,oldFreq-newFreq,chanbw,in->nchan,out->nchan,deltaI,fracDeltaI);
-	      if (j + deltaI >= 0 && j+deltaI < in->nchan-1)
+	      if (regrid == 3) // Nearest whole channel: no interpolation, so channel noise stays independent
 		{
+		  long int src = j + deltaI + (fracDeltaI >= 0.5 ? 1 : 0);
+		  long int o1 = (long int)i*(long int)out->nchan + j;
+		  if (src >= 0 && src < in->nchan)
+		    {
+		      for (kk=0;kk<in->npol;kk++)
+			out->data[(long int)i*(long int)out->nchan*(long int)out->npol + (long int)kk*(long int)out->nchan + (long int)j] =
+			  in->data[(long int)i*(long int)(in->nchan)*(long int)in->npol + (long int)kk*(long int)in->nchan + src];
+		      out->wt[o1]   = in->wt[(long int)i*(long int)in->nchan + src];
+		      out->flag[o1] = in->flag[(long int)i*(long int)in->nchan + src];
+		    }
+		  else // Shifted off the band edge: no data for this channel
+		    {
+		      for (kk=0;kk<in->npol;kk++)
+			out->data[(long int)i*(long int)out->nchan*(long int)out->npol + (long int)kk*(long int)out->nchan + (long int)j] = 0;
+		      out->wt[o1] = 0; out->flag[o1] = 1;
+		    }
+		  continue;
+		}
+	      if (!(j + deltaI >= 0 && j+deltaI < in->nchan-1)) // Shifted off the band edge: no data for this channel
+		{
+		  long int o1 = (long int)i*(long int)out->nchan + j;
+		  for (kk=0;kk<in->npol;kk++)
+		    out->data[(long int)i*(long int)out->nchan*(long int)out->npol + (long int)kk*(long int)out->nchan + (long int)j] = 0;
+		  out->wt[o1] = 0; out->flag[o1] = 1;
+		}
+	      else
+		{
+		  // Weights and flags move with the data (previously left on the unshifted channels)
+		  long int o1 = (long int)i*(long int)out->nchan + j;
+		  long int s1 = (long int)i*(long int)in->nchan + j + deltaI;
+		  out->wt[o1]   = (1.0-fracDeltaI)*in->wt[s1] + fracDeltaI*in->wt[s1+1];
+		  out->flag[o1] = (in->flag[s1] || in->flag[s1+1]) ? 1 : 0;
 		  for (kk=0;kk<in->npol;kk++)
 		    {
 		      if (kk==4) // 5 pol
