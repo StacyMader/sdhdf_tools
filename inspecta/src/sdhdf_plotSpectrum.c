@@ -673,6 +673,7 @@ void plotSpectrum(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,double 
 	    {
 	      if (idump < inFile->beam[ibeam].bandHeader[iband].ndump-1)
 		idump++;
+	      t=0;
 	    }
 	  else if (key=='x')
 	    {
@@ -690,6 +691,7 @@ void plotSpectrum(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,double 
 	    {
 	      if (idump > 0)
 		idump--;
+	      t=0;
 	    }
 	  else if (key=='o')
 	    {

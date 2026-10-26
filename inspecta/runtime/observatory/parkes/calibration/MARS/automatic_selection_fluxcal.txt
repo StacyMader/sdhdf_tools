@@ -1,0 +1,7 @@
+# Filename                            <MJD FROM>   <MJD TO>
+mars_140609.fluxcal  0.0  58078.5
+mars_210506.fluxcal  58078.5  59687.0
+mars_230331.fluxcal  59687.0  60074.5
+mars_230620.fluxcal  60074.5  60507.5
+mars_250813.fluxcal  60507.5  60927.0
+mars_251006.fluxcal  60927.0  99999.0

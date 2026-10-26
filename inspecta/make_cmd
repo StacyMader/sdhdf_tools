@@ -1,0 +1,1 @@
+ ./configure --prefix=/Users/mad134/Applications/sdhdf_tools/inspecta CFLAGS="-O3 -march=native -I/opt/homebrew/Cellar/calceph/5.0.0/include -I/opt/homebrew/opt/cfitsio/include -I/opt/homebrew/include" LDFLAGS="-L/opt/homebrew/Cellar/calceph/5.0.0/lib -L/opt/homebrew/opt/cfitsio/lib -L/opt/homebrew/lib"

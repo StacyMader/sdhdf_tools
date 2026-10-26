@@ -19,8 +19,18 @@
  *      next RF block, is calibrated against that fixed reference (no
  *      recomputation/lookahead):
  *        spec_cal(chan) = (spec_on(chan)-refMean(chan))/refMean(chan) * refTsysMean
- *   4. A signal dump with no reference block seen yet is dropped, matching
- *      pksbandpass.cc's "if (gRefCount(gIF) < 1) return false;".
+ *   4. Signal dumps seen before ANY reference block exists are buffered
+ *      (not dropped) and retroactively calibrated against the first
+ *      reference block once it finalizes - a deliberate extension beyond
+ *      pksbandpass.cc's own "if (gRefCount(gIF) < 1) return false;" (which
+ *      just drops them), added 2026-08-10 for files where the physical
+ *      first block on disk is signal, not reference (confirmed real on
+ *      several P902/legacy files via README.CH's task #4 list - the
+ *      pattern is a regular periodic ref cycle, chronologically ordered,
+ *      just not ref-first; not a genuinely scrambled file, which this
+ *      does NOT attempt to fix). If a band has zero reference blocks at
+ *      all, the buffered dumps are still never flushed - same fail-safe
+ *      "no output for this band" behaviour as before.
  *
  * This depends on rpfits2sdhdf.c's per-dump "legacy_obstype" and
  * "legacy_tsys" parallel datasets (SDHDF's own schema has no per-dump
@@ -127,6 +137,54 @@ static float tsysForPol(int p, float sqrtTsysX, float sqrtTsysY)
   return sqrtTsysX * sqrtTsysY;
 }
 
+/* Calibrates dump d against the given (already-finalized) reference block
+ * and appends it to out. Shared by the normal in-order path and the
+ * leading-signal-dump buffer (see file header comment, point 4) - same
+ * math either way, only which reference block gets used differs. */
+static void calibrateAndAppendDump(sdhdf_fileStruct *inFile, int b, int i, int d,
+                                    int nchan, int npol, double *refMean,
+                                    float refTsysMeanX, float refTsysMeanY,
+                                    double *refRms, outbuf_t *out)
+{
+  int p, k;
+
+  outEnsureCapacity(out, nchan, npol);
+  for (p = 0; p < npol; p++) {
+    float *pa = polArr(&inFile->beam[b].bandData[i].astro_data, p);
+    float tsysP = tsysForPol(p, refTsysMeanX, refTsysMeanY);
+    static double refFloorFrac = -1.0;
+    double refFloor;
+    if (refFloorFrac < 0.0) {
+      const char *e = getenv("SDHDF_REFERENCED_REFFLOOR_FRAC");
+      refFloorFrac = e ? atof(e) : 0.01;
+    }
+    refFloor = refFloorFrac * refRms[p];
+    for (k = 0; k < nchan; k++) {
+      double refVal = refMean[(size_t)p*nchan + k];
+      double sig = pa[(size_t)d*nchan + k];
+      if (fabs(refVal) < refFloor) {
+        out->spec[(size_t)out->ndump*nchan*npol + p*nchan + k] = NAN;
+        continue;
+      }
+      {
+        static double sanityMax = -1.0;
+        double result = (sig - refVal) / refVal * tsysP;
+        if (sanityMax < 0.0) {
+          const char *e = getenv("SDHDF_REFERENCED_SANITY_MAX");
+          sanityMax = e ? atof(e) : 50.0;
+        }
+        if (sanityMax > 0.0 && fabs(result) > sanityMax) {
+          out->spec[(size_t)out->ndump*nchan*npol + p*nchan + k] = NAN;
+          continue;
+        }
+        out->spec[(size_t)out->ndump*nchan*npol + p*nchan + k] = (float)result;
+      }
+    }
+  }
+  out->obsParams[out->ndump] = inFile->beam[b].bandData[i].astro_obsHeader[d];
+  out->ndump++;
+}
+
 int main(int argc, char **argv)
 {
   sdhdf_fileStruct *inFile, *outFile;
@@ -140,6 +198,9 @@ int main(int argc, char **argv)
   int nDataAttributes = 0, nFreqAttributes = 0;
   int b, i, nBandOut;
   char resolvedOutPath[1024];
+  char args[MAX_ARGLEN] = "";
+
+  sdhdf_storeArguments(args, MAX_ARGLEN, argc, argv);
 
   if (argc != 3) {
     fprintf(stderr, "sdhdf_referenced %s\n", VNUM);
@@ -221,6 +282,7 @@ int main(int argc, char **argv)
     float refTsysMeanX = 0, refTsysMeanY = 0;
     outbuf_t out;
     int d, p, k, nRefBlocks = 0;
+    int *pendingIdx = NULL, pendingCount = 0, pendingCap = 0;
 
     memset(&out, 0, sizeof(out));
 
@@ -312,54 +374,38 @@ int main(int argc, char **argv)
         inRefBlock = 0;
       }
 
-      if (!haveValidRef) continue;   /* no reference seen yet - drop, per pksbandpass.cc */
-
-      outEnsureCapacity(&out, nchan, npol);
-      for (p = 0; p < npol; p++) {
-        float *pa = polArr(&inFile->beam[b].bandData[i].astro_data, p);
-        float tsysP = tsysForPol(p, refTsysMeanX, refTsysMeanY);
-        static double refFloorFrac = -1.0;
-        double refFloor;
-        if (refFloorFrac < 0.0) {
-          const char *e = getenv("SDHDF_REFERENCED_REFFLOOR_FRAC");
-          refFloorFrac = e ? atof(e) : 0.01;
+      if (!haveValidRef) {
+        /* No reference block finalized yet - buffer this dump's index
+         * instead of dropping it (point 4, file header comment). Flushed
+         * retroactively against the first reference block once one
+         * appears; if none ever does, pendingIdx is simply never flushed -
+         * same net effect as the old drop-on-sight behaviour. */
+        if (pendingCount >= pendingCap) {
+          pendingCap = (pendingCap == 0) ? 32 : pendingCap * 2;
+          pendingIdx = (int *)realloc(pendingIdx, pendingCap * sizeof(int));
+          if (!pendingIdx) { fprintf(stderr, "ERROR: out of memory growing pending-dump buffer\n"); exit(1); }
         }
-        refFloor = refFloorFrac * refRms[p];
-        for (k = 0; k < nchan; k++) {
-          double refVal = refMean[(size_t)p*nchan + k];
-          double sig = pa[(size_t)d*nchan + k];
-          if (fabs(refVal) < refFloor) {
-            out.spec[(size_t)out.ndump*nchan*npol + p*nchan + k] = NAN;
-            continue;
-          }
-          {
-            static double sanityMax = -1.0;
-            double result = (sig - refVal) / refVal * tsysP;
-            if (sanityMax < 0.0) {
-              const char *e = getenv("SDHDF_REFERENCED_SANITY_MAX");
-              sanityMax = e ? atof(e) : 50.0;
-            }
-            /* Catches genuine outliers refFloor can't - e.g. a real spike
-             * in the raw SIGNAL itself (RFI hit/glitch on one dump/pol),
-             * not a near-zero reference denominator. Confirmed
-             * 2026-08-09 on real P902 SH2-292E data: dump 191's pol1
-             * (BB) alone spiked to 81.6 against a normal ~2 scale, with
-             * pol0 (AA) completely clean in the SAME dump and refFloor
-             * (tested 0.01-0.10) never catching it - the anomaly is in
-             * `sig`, not `refVal`. Matches what livedata's own
-             * "completely flagged - dropped" mechanism exists to filter,
-             * which this pipeline otherwise has no equivalent of. */
-            if (sanityMax > 0.0 && fabs(result) > sanityMax) {
-              out.spec[(size_t)out.ndump*nchan*npol + p*nchan + k] = NAN;
-              continue;
-            }
-            out.spec[(size_t)out.ndump*nchan*npol + p*nchan + k] = (float)result;
-          }
-        }
+        pendingIdx[pendingCount++] = d;
+        continue;
       }
-      out.obsParams[out.ndump] = inFile->beam[b].bandData[i].astro_obsHeader[d];
-      out.ndump++;
+
+      if (pendingCount > 0) {
+        int j;
+        printf("  %s: recovering %d leading signal dump(s) seen before the first "
+               "reference block, calibrated against that first block\n",
+               inFile->beam[b].bandHeader[i].label, pendingCount);
+        for (j = 0; j < pendingCount; j++)
+          calibrateAndAppendDump(inFile, b, i, pendingIdx[j], nchan, npol,
+                                  refMean, refTsysMeanX, refTsysMeanY, refRms, &out);
+        free(pendingIdx);
+        pendingIdx = NULL;
+        pendingCount = pendingCap = 0;
+      }
+
+      calibrateAndAppendDump(inFile, b, i, d, nchan, npol,
+                              refMean, refTsysMeanX, refTsysMeanY, refRms, &out);
     }
+    free(pendingIdx);   /* non-NULL only if the band had zero reference blocks */
 
     printf("%s: %d dumps in, %d reference blocks, %d calibrated dumps out\n",
            inFile->beam[b].bandHeader[i].label, ndumpIn, nRefBlocks, out.ndump);
@@ -412,7 +458,15 @@ int main(int argc, char **argv)
    * overwrite row 0 every time (same bug rpfits2sdhdf.c hit and fixed). */
   sdhdf_writeBandHeader(outFile, bandHeader, beamHeader[0].label, nBandOut, 1, (char *)"4.0");
   sdhdf_writeSoftwareVersions(outFile, softwareVersions);
-  sdhdf_writeHistory(outFile, history, 1);
+  /* Append to the input's own inherited history chain (loaded automatically
+   * by sdhdf_loadMetaData() above) rather than writing the disconnected
+   * single default entry from sdhdf_setMetadataDefaults() - matches
+   * sdhdf_modify.c/sdhdf_extractBand.c/sdhdf_calibrate.c's own pattern.
+   * Previously this tool silently discarded whatever history came in. */
+  sdhdf_addHistory(inFile->history, inFile->nHistory, "sdhdf_referenced",
+                    "INSPECTA software for REFERENCED bandpass calibration", args);
+  inFile->nHistory++;
+  sdhdf_writeHistory(outFile, inFile->history, inFile->nHistory);
 
   sdhdf_closeFile(inFile);
   sdhdf_closeFile(outFile);

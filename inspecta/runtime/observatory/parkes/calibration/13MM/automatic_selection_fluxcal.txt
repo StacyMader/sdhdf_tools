@@ -1,0 +1,8 @@
+# Filename                            <MJD FROM>   <MJD TO>
+# ONLY OBSFREQ=22299 MHz (21787-22811 band) fluxcals are listed:
+# this selection is MJD-only and sdhdf_calibrate spline-interpolates the
+# chosen bandpass onto the data frequencies with no tuning check, so a
+# mismatched tuning would silently extrapolate. See README in this dir.
+13mm_251115_102200.fluxcal  0.0000  60996.3786
+13mm_251119_074816.fluxcal  60996.3786  61000.8076
+13mm_251124_065736.fluxcal  61000.8076  99999.0000

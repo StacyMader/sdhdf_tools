@@ -60,3 +60,26 @@
 
 
 
+
+#
+# MARS (8.4 GHz) clean reference bands. Data-derived: verified to have ZERO
+# pipeline/masks.py bad_freq channels (default RFI_MODE=arpls, N_MAD=5) across all FIVE
+# (backend, session-directory) datasets persistentRFI.dat's MARS header describes. See
+# atnf-parkes-ssys/parkes_rfi/mars/cleanBands.dat for the full method note.
+#
+1 Parkes all	8150	8250		0	999999 clean reference band
+1 Parkes all	8305	8380		0	999999 clean reference band
+1 Parkes all	8410	8495		0	999999 clean reference band
+
+#
+# 13mm (~17-26 GHz) clean reference bands. Data-derived: verified to have ZERO
+# pipeline/masks.py bad_freq channels in every dataset covering each range, among the 19
+# (backend, tuning, source) datasets persistentRFI.dat's 13mm header describes. See
+# atnf-parkes-ssys/parkes_rfi/13mm/cleanBands.dat for the full method note.
+#
+1 Parkes all	17240	17276		0	999999 clean reference band
+1 Parkes all	17569	17691		0	999999 clean reference band
+1 Parkes all	21924	21978		0	999999 clean reference band
+1 Parkes all	22304	22426		0	999999 clean reference band
+1 Parkes all	23522	23639		0	999999 clean reference band
+1 Parkes all	24174	24292		0	999999 clean reference band

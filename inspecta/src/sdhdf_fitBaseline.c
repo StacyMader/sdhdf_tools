@@ -820,6 +820,7 @@ int main(int argc,char *argv[])
   float val1,val2;
   int nchan,npol,ndump;
   char ext[1024]="baseline";
+  char args[MAX_ARGLEN]="";
   int timeAvgWindow = 0;
   int timeAvgWholeScan = 0;
   int timeAvgUseMedian = 1;
@@ -842,6 +843,8 @@ int main(int argc,char *argv[])
       exit(1);
     }
   sdhdf_initialiseFile(outFile);
+
+  sdhdf_storeArguments(args, MAX_ARGLEN, argc, argv);
 
   inFiles=0;
   for (i=1;i<argc;i++)
@@ -966,6 +969,18 @@ int main(int argc,char *argv[])
       sdhdf_loadMetaData(inFile);
      for (j=0;j<inFile->beam[ibeam].nBand;j++)
        sdhdf_loadBandData(inFile,ibeam,j,1);
+
+     /* Previously this tool never called addHistory/writeHistory at all -
+      * relied entirely on copyRemainder(), which only copies the input's
+      * existing history verbatim (no entry recording that fitBaseline
+      * itself ran). Write the real entry first, same
+      * write-then-copyRemainder pattern as sdhdf_modify.c (empirically
+      * confirmed safe - copyRemainder's "/metadata" branch doesn't
+      * clobber a history entry already written to outFile). */
+     sdhdf_addHistory(inFile->history,inFile->nHistory,"sdhdf_fitBaseline",
+                       "INSPECTA software for baseline fitting",args);
+     inFile->nHistory++;
+     sdhdf_writeHistory(outFile,inFile->history,inFile->nHistory);
 
      sdhdf_copyRemainder(inFile,outFile,0);
      // Now do the modelling

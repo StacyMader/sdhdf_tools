@@ -1,0 +1,28 @@
+13MM flux calibration
+=====================
+
+The 13MM receiver is re-tuned per observation (unlike UWL's fixed subbands),
+so a fluxcal file is only valid for data at the SAME tuning: each .fluxcal
+carries a 1024 MHz bandpass centred on its OBSFREQ, and sdhdf_calibrate
+spline-interpolates that bandpass onto the data's frequency axis with no
+tuning-mismatch check -- applying (say) a 17564 MHz fluxcal to 22299 MHz
+data silently extrapolates far outside the table.
+
+automatic_selection_fluxcal.txt selects by MJD ONLY. It must therefore list
+fluxcals of a single tuning -- the one matching the data you intend to
+calibrate. Currently listed: the three OBSFREQ=22299 MHz cals (for P737
+Orion KL, 21787-22811 MHz, Nov 2025).
+
+Files present in this directory but deliberately NOT listed (different
+tunings, would mis-calibrate 22 GHz data if MJD-selected):
+    13mm_251118_085216.fluxcal   OBSFREQ=17564
+    13mm_251124_073603.fluxcal   OBSFREQ=17564
+    13mm_251118_093940.fluxcal   OBSFREQ=25564
+
+Full-coverage 13MM fluxcal archive (tunings 17000-25500 MHz, epochs
+2010/2021/2025, organized per tuning):
+    /Volumes/MURRIYANG_2/ssys/13mm/1253-055/noson/<tuning-MHz>/*.fluxcal
+To calibrate data at another tuning, list the matching-tuning fluxcals here
+(regenerate the MJD ranges) -- or better, teach sdhdf_calibrate/the
+selection format to match on frequency as well as MJD, which would let one
+selection file hold every tuning safely.

@@ -433,16 +433,39 @@ int main(int argc,char *argv[])
 
 	    }
        
-	  // Copy other primary tables
-	  sdhdf_copyEntireGroup("metadata",inFile,outFile);	      	      
-	  sdhdf_writeBeamHeader(outFile,inFile->beamHeader,inFile->nBeam,inFile->primary[0].hdr_defn_version);
-	  // Don't want to "copyRemainder" as have only selected specific bands
-	  sdhdf_copyEntireGroup("config",inFile,outFile);
+	  // Copy other primary tables. History (and beam header, since
+	  // inFile->beamHeader[b].nBand was just updated above to the
+	  // reduced nSelectBands - a real edit, not a straight copy) must be
+	  // written BEFORE any group-copy of "/metadata" runs.
+	  //
+	  // Originally this called sdhdf_copyEntireGroup("metadata",...)
+	  // directly (unconditional H5Ocopy of the whole group) - but by the
+	  // time that ran, /metadata/history already existed (written just
+	  // above), and H5Ocopy fails outright if the destination link
+	  // already exists, silently losing the ENTIRE copy - not just
+	  // history, but primary_header/software_versions too (confirmed
+	  // empirically: h5dump on real output showed only /metadata/history
+	  // present, everything else missing, and this tool's own history
+	  // entry never even persisted since two things were racing to
+	  // create the same dataset).
+	  //
+	  // sdhdf_copyRemainder() already solves exactly this - it checks
+	  // sdhdf_checkGroupExists() first (note: that function's return
+	  // value is inverted from what its name suggests - 0 means the
+	  // object EXISTS, 1 means it does NOT, per its own
+	  // H5Gget_objinfo()-based implementation) and only bulk-copies
+	  // "/metadata" if it's not there yet; otherwise it fills in the
+	  // individual missing pieces (primary_header, software_versions,
+	  // beam_parameters) one at a time, leaving whatever was already
+	  // explicitly written alone. type=1 skips its "Beams" section,
+	  // matching this tool's own original "don't copyRemainder, only
+	  // selected specific bands" reasoning - beam *data* still isn't
+	  // touched, only the /metadata and /config groups.
 	  sdhdf_addHistory(inFile->history,inFile->nHistory,"sdhdf_extractBand","INSPECTA software to extractBands",args);
 	  inFile->nHistory++;
-	  printf("Writing history %d\n",inFile->nHistory);
 	  sdhdf_writeHistory(outFile,inFile->history,inFile->nHistory);
-	  printf("Done writing history\n");
+	  sdhdf_writeBeamHeader(outFile,inFile->beamHeader,inFile->nBeam,inFile->primary[0].hdr_defn_version);
+	  sdhdf_copyRemainder(inFile,outFile,1);
 	  free(outBandParams);
 	  free(inBandParams);
 	  if (cal==1)

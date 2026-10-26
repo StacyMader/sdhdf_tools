@@ -57,7 +57,8 @@ void help()
   printf("-                 Select previous sub-band\n");
   printf("f                 Fit a Gaussian to the scan\n");
   printf("h                 This help\n");
-  printf("L                 Toggle labels\n");
+  printf("L                 Add a custom arrow+text annotation (prompts for arrow x1,y1,\n");
+  printf("                  x2,y2, text x,y, and the label text)\n");
   printf("l                 Toggle plotting on logarithmic scale\n");
   printf("n                 Normalise the scans for each sub-band\n");
   printf("o                 Offset the scans for each sub-band\n");
@@ -319,10 +320,7 @@ int main(int argc,char *argv[])
 		    else if (xaxis==1)
 		      timeVal[i][plotNdump] = inFile->beam[ibeam].bandData[band0].astro_obsHeader[sub].timeElapsed;
 		    else if (xaxis==2)
-		      {
-			timeVal[i][plotNdump] = inFile->beam[ibeam].bandData[band0].astro_obsHeader[sub].raDeg;
-			printf("Hvae %d %d %g\n",i,plotNdump,timeVal[i][plotNdump]);
-		      }
+		      timeVal[i][plotNdump] = inFile->beam[ibeam].bandData[band0].astro_obsHeader[sub].raDeg;
 			else if (xaxis==3)
 		      timeVal[i][plotNdump] = inFile->beam[ibeam].bandData[band0].astro_obsHeader[sub].decDeg;
 		    else if (xaxis==4)
@@ -371,7 +369,6 @@ int main(int argc,char *argv[])
 		    plotNdump++;
 		  }
 	      }
-	    printf("ndump =%d %d\n",plotNdump,ndumps);
 
 	    if (xaxis == 7 || xaxis == 8)
 	      {
@@ -491,7 +488,6 @@ int main(int argc,char *argv[])
 	      cpgsch(1.0);
 	      cpgsci(4);
 	      cpgqcs(4,&xch,&ych);
-	      printf("xch = %g, ych = %g\n",xch,ych);
 	      for (kk=0;kk<nUserLabel;kk++)
 		{
 		  cpgarro(userLabelArrowX1[kk],userLabelArrowY1[kk],userLabelArrowX2[kk],userLabelArrowY2[kk]);
@@ -508,7 +504,6 @@ int main(int argc,char *argv[])
 	cpgsch(0.8);
 	cpgtext(minx+(maxx-minx)*0.1,maxy-(maxy-miny)*0.1,inFile->beam[ibeam].bandHeader[select].label);
 	cpgsch(1.4);
-	printf("In here %g %g\n",(minx+(maxx-minx)*0.1),maxy-(maxy-miny)*0.1);
 	cpgline(ndumps,fx[select],fy[select]);
 	if (plotPts==1)
 	  cpgpt(ndumps,fx[select],fy[select],6);

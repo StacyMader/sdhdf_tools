@@ -43,4 +43,28 @@
 1 Parkes all    3550.05 3569.95		0	999999 NBN
 1 Parkes all    3575    3640            59000   999999 Transmission tower -- CHECK WHEN SWITCHED ON Authorised on 31/Aug/2020
 
+#
+# MARS (8.4 GHz) persistent RFI / instrumental notches. No entries above ~4 GHz existed
+# in this file before, so nothing was inherited from the tables above -- these are
+# data-derived instead, from pipeline/masks.py's own arPLS masking
+# (atnf-parkes-ssys_gainel), cross-checked across FIVE independent (backend,
+# session-directory) datasets: Apollo-1024 and Medusa-1024 from both 1921-293/noson and
+# 1934-638/noson, plus PDFB4-1024 from 1226+023 -- three different backends/eras,
+# default settings (RFI_MODE=arpls, N_MAD=5), no manual freq_exclude.txt bias. Only
+# ranges narrow, away from FBAND edges, and matching across all five datasets are kept;
+# see atnf-parkes-ssys/parkes_rfi/mars/persistentRFI.dat for the full method note and
+# what was dropped (PFB subband-edge artifacts at ~128 MHz spacing, digitizer-specific).
+#
+1 Parkes all	8643.5	8654.5		0	999999 persistent notch, confirmed across PDFB4/Medusa/Apollo
+1 Parkes all	8771.5	8782.5		0	999999 persistent notch, confirmed across PDFB4/Medusa/Apollo
 
+#
+# 13mm (~17-26 GHz) persistent RFI. No entries above ~4 GHz existed in this file before.
+# Data-derived, from pipeline/masks.py's own arPLS masking (atnf-parkes-ssys_gainel)
+# across 19 (backend, tuning, source) datasets spanning ~2010-2011 (PDFB3/PDFB4) and
+# 2025 (Apollo). Only ranges with continuous multi-channel agreement across independent
+# sources and backends are kept; see atnf-parkes-ssys/parkes_rfi/13mm/persistentRFI.dat
+# for the full method note.
+#
+1 Parkes all	17817	17825		0	999999 persistent notch, confirmed across 1253-055 (PDFB4 2010, Apollo 2025) and 1921-293 (Apollo 2025); PDFB4 shows a wider ~17800-17840 disturbance
+1 Parkes all	21787	21789		0	999999 persistent notch, confirmed across 1253-055 (PDFB4 2010-11), 1921-293 and 2255-282 (Apollo 2025); PDFB4 shows a wider ~21770-21800 disturbance

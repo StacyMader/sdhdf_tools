@@ -1,3 +1,7 @@
+# Claude Code
+CLAUDE.md
+.claude/
+
 .vscode/c_cpp_properties.json
 .DS_Store
 python/src/scratch.ipynb
