@@ -179,22 +179,29 @@ float sdhdf_splineValue(double x,int n,float *xSpline,float **yd)
 {
   float val;
   float h;
-  float x0,dx;
-  int i0;
-  
+  int i0,lo,hi;
+
   // To evaluate y(x) for x between x[i] and x[i+1] and h = x-x[i],
   // use the computed coefficients as follows:
   // y(x) = yd[i][0]+h*(yd[i][1]+h*(yd[i][2]/2.0+h*yd[i][3]/6.0))
 
-  // Assume equal sampling
-  // FIX ME -- SHOULDN'T DO THIS AS SHOULD REMOVE RFI FIRST IN THE INTERPOLATION
-  //
-  x0 = xSpline[0];
-  dx = xSpline[1] - x0;
-
-  i0 = (x - x0)/dx;
-  if (i0 < 0) i0 = 0;
-  if (i0 > xSpline[n-1]) i0 = n-1;
+  // Find i with x[i] <= x < x[i+1] by bisection (xSpline increasing). This does not
+  // assume equal sampling, so points (e.g. RFI-affected channels) can be left out of
+  // the spline. Beyond either end, extrapolate from the first/last point
+  if (x < xSpline[0])
+    i0 = 0;
+  else if (x >= xSpline[n-1])
+    i0 = n-1;
+  else
+    {
+      lo = 0; hi = n-1;
+      while (hi - lo > 1)
+	{
+	  int mid = (lo+hi)/2;
+	  if (xSpline[mid] <= x) lo = mid; else hi = mid;
+	}
+      i0 = lo;
+    }
 
   h = x - xSpline[i0];
   val = yd[i0][0]+h*(yd[i0][1]+h*(yd[i0][2]/2.0+h*yd[i0][3]/6.0));

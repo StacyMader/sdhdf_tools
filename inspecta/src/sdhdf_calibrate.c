@@ -241,6 +241,10 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
   float meanPolValAA,meanPolValBB,meanPolValRe,meanPolValIm;
   int meanPolValN;
   sdhdf_fluxCalibration *fluxCal;
+  unsigned char *calValid;
+  int nValid;
+  double calChanBW;
+  unsigned char *out_flag;
 
   double complex Jast[2][2];
   double complex rho[2][2];
@@ -307,18 +311,35 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
   fluxCalValAA = (float *)malloc(sizeof(float)*nFluxCalChan);
   fluxCalValBB = (float *)malloc(sizeof(float)*nFluxCalChan);
   
+  // Calibration channels with no valid value (e.g. excised for RFI: zero, or zero weight)
+  // are left out of the interpolation and mean, and astronomy channels falling on them
+  // are flagged. fluxCalFreq/ValAA/ValBB hold the nValid valid channels
+  calValid = (unsigned char *)malloc(sizeof(unsigned char)*nFluxCalChan);
+  nValid=0;
   for (i=0;i<nFluxCalChan;i++)
     {
       interpCoeff_fluxCalAA[i] = (float *)malloc(sizeof(float)*4);
       interpCoeff_fluxCalBB[i] = (float *)malloc(sizeof(float)*4);
 
-      fluxCalFreq[i]  = fluxCal[i].freq;
-      fluxCalValAA[i] = fluxCal[i].scalAA;
-      fluxCalValBB[i] = fluxCal[i].scalBB;
-      
+      calValid[i] = (fluxCal[i].scalAA > 0 && fluxCal[i].scalBB > 0 && isfinite(fluxCal[i].scalAA) && isfinite(fluxCal[i].scalBB));
+      if (calValid[i])
+	{
+	  fluxCalFreq[nValid]  = fluxCal[i].freq;
+	  fluxCalValAA[nValid] = fluxCal[i].scalAA;
+	  fluxCalValBB[nValid] = fluxCal[i].scalBB;
+	  nValid++;
+	}
     }
-  TKcmonot(nFluxCalChan,fluxCalFreq,fluxCalValAA,interpCoeff_fluxCalAA);
-  TKcmonot(nFluxCalChan,fluxCalFreq,fluxCalValBB,interpCoeff_fluxCalBB);
+  printf("Calibration (%s): %d of %d channels valid; astronomy channels on the other %d will be flagged\n",
+	 (tcal==1) ? "Tcal" : "flux cal",nValid,nFluxCalChan,nFluxCalChan-nValid);
+  if (nValid < 2)
+    {
+      printf("ERROR: fewer than 2 valid calibration channels\n");
+      exit(1);
+    }
+  calChanBW = fluxCal[1].freq - fluxCal[0].freq; // assumes equally spaced calibration channels
+  TKcmonot(nValid,fluxCalFreq,fluxCalValAA,interpCoeff_fluxCalAA);
+  TKcmonot(nValid,fluxCalFreq,fluxCalValBB,interpCoeff_fluxCalBB);
 
   //  for (freq=704;freq<4032;freq+=0.1)
   //    printf("fluxcalInterp: %g %g %g\n",freq,sdhdf_splineValue(freq,nFluxCalChan,fluxCalFreq,interpCoeff_fluxCalAA),sdhdf_splineValue(freq,nFluxCalChan,fluxCalFreq,interpCoeff_fluxCalBB));
@@ -409,7 +430,7 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  // Get mean fluxvalue in the relevant part of the band
 	  meanFluxValAA = meanFluxValBB = 0;
 	  meanFluxValN=0;
-	  for (i=0;i<nFluxCalChan;i++)
+	  for (i=0;i<nValid;i++) // valid calibration channels only
 	    {
 	      //	      printf("Here with %g %g %g\n",fluxCalFreq[i],inFile->beam[b].bandData[j].astro_data.freq[0],inFile->beam[b].bandData[j].astro_data.freq[inFile->beam[b].bandHeader[j].nchan-1]);
 	      if (fluxCalFreq[i] > inFile->beam[b].bandData[j].astro_data.freq[0] &&
@@ -481,6 +502,9 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 
 	  out_freq  = (double *)malloc(sizeof(double)*nchan*nchanFreq);
 	  out_data  = (float *)calloc(sizeof(float),nchan*npol*ndump);
+	  // Output flags: the input flags plus channels with no valid calibration (set below)
+	  out_flag  = (unsigned char *)malloc(sizeof(unsigned char)*nchan*ndump);
+	  memcpy(out_flag,inFile->beam[b].bandData[j].astro_data.flag,sizeof(unsigned char)*nchan*ndump);
 	  	  
 	  for (k=0;k<inFile->beam[b].bandHeader[j].ndump;k++)
 	    {
@@ -588,17 +612,24 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  stabilised_rab = (measured_rab*cal_rab + measured_iab*cal_iab)/stabilise_normFactor;
 		  stabilised_iab = (measured_iab*cal_rab - measured_rab*cal_iab)/stabilise_normFactor;
 
-		  if (fluxCalMethod == 0) // Take closest value
-		    {
-		      int iCal;
-		      iCal = (int)((freq - fluxCalFreq[0])/(fluxCalFreq[1]-fluxCalFreq[0])+0.5); // Assuming equally spaced cal sampling
-		      fluxValAA = fluxCalValAA[iCal];
-		      fluxValBB = fluxCalValBB[iCal];
-		    }
+		  {
+		    // The calibration channel this frequency falls in: flag the astronomy
+		    // channel if that calibration channel has no valid value
+		    int iCal = (int)floor((freq - fluxCal[0].freq)/calChanBW + 0.5); // Assuming equally spaced cal sampling
+		    if (iCal >= 0 && iCal < nFluxCalChan && !calValid[iCal])
+		      out_flag[ii+k*nchan] = 1;
+		    if (fluxCalMethod == 0) // Take closest value
+		      {
+			if (iCal < 0) iCal = 0;
+			if (iCal >= nFluxCalChan) iCal = nFluxCalChan-1;
+			fluxValAA = fluxCal[iCal].scalAA;
+			fluxValBB = fluxCal[iCal].scalBB;
+		      }
+		  }
 		  if (fluxCalMethod==1)
 		    {
-		      fluxValAA = sdhdf_splineValue(freq,nFluxCalChan,fluxCalFreq,interpCoeff_fluxCalAA);
-		      fluxValBB = sdhdf_splineValue(freq,nFluxCalChan,fluxCalFreq,interpCoeff_fluxCalBB);
+		      fluxValAA = sdhdf_splineValue(freq,nValid,fluxCalFreq,interpCoeff_fluxCalAA);
+		      fluxValBB = sdhdf_splineValue(freq,nValid,fluxCalFreq,interpCoeff_fluxCalBB);
 		    }
 		  else if (fluxCalMethod==2)
 		    {
@@ -642,6 +673,9 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  sdhdf_releaseBandData(inFile,b,j,1); 		      
 	
 	  
+	  // Written here so that sdhdf_copyRemainder() does not copy the input flags over them
+	  sdhdf_writeFlags(outFile,b,j,out_flag,nchan,ndump,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[j].label);
+	  free(out_flag);
 	  free(out_freq);
 	  free(out_data);
 	  free(load_calFreq);
@@ -692,7 +726,8 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 
   
   free(inFile); free(outFile);
-  free(fluxCal);  
+  free(fluxCal);
+  free(calValid);
   free(fluxCalFreq); free(fluxCalValAA); free(fluxCalValBB);
 }
 

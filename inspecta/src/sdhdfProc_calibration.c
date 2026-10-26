@@ -946,6 +946,24 @@ void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *ob
       fluxCal[i].type = 1;
     }
 
+  // Channels the flux calibration excised (e.g. RFI) have weight 0: mark them invalid
+  // (zero) even where S_CAL still holds a value
+  {
+    int colnum_wts,nZero=0;
+    float *wts = (float *)malloc(sizeof(float)*nchan);
+    fits_get_colnum(fptr,CASEINSEN,"DAT_WTS",&colnum_wts,&status);
+    fits_read_col(fptr,TFLOAT,colnum_wts,1,1,nchan,&n_fval,wts,&initflag,&status);
+    if (status==0)
+      {
+	for (i=0;i<nchan;i++)
+	  if (wts[i]==0) {fluxCal[i].scalAA = fluxCal[i].scalBB = 0; nZero++;}
+	printf("Flux calibration file: %d of %d channels excised (zero weight)\n",nZero,nchan);
+      }
+    else
+      status=0; // no DAT_WTS column: rely on the S_CAL values alone
+    free(wts);
+  }
+
   *nFluxCalChan = nchan;
   free(data);
   
