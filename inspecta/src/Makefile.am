@@ -140,6 +140,7 @@ bin_PROGRAMS += sdhdf_primaryFluxCal \
   sdhdf_fitBaseline \
   sdhdf_statistics \
   sdhdf_pointing \
+  sdhdf_beamFit \
   sdhdf_autoFlag \
   sdhdf_rfiTime \
   sdhdf_waterfall \
@@ -165,6 +166,9 @@ sdhdf_calProc_SOURCES = sdhdf_calProc.c \
   $(COMMON_SRCS)
 
 sdhdf_pointing_SOURCES = sdhdf_pointing.c \
+  $(COMMON_SRCS)
+
+sdhdf_beamFit_SOURCES = sdhdf_beamFit.c \
   $(COMMON_SRCS)
 
 sdhdf_autoFlag_SOURCES = sdhdf_autoFlag.c \

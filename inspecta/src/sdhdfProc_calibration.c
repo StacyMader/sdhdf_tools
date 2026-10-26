@@ -982,3 +982,37 @@ void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *ob
 
   fits_close_file(fptr,&status);
 }
+
+// Flux density (Jy) of a primary flux calibrator at fMHz, from its model in PSRCHIVE's
+// fluxcal.cfg (log10(S/Jy) = sum a_i log10(f/GHz)^i), or -1 if the source has no model or
+// fMHz is outside the model's valid range:
+//   1934-638: Reynolds (1994), 408-8640 MHz
+//   0407-658: Hugo et al. (2018), 850-1720 MHz
+double sdhdf_calibratorFluxDensity(char *src,double fMHz)
+{
+  const double a1934[4] = {1.1704,0.2486,-1.6497,0.605334};
+  const double a0407[4] = {1.3499,-1.0387,-0.3467,0.0861};
+  const double *a;
+  double L,logS=0,Lp=1;
+  int i;
+
+  if (strstr(src,"1934"))
+    {
+      if (fMHz < 408 || fMHz > 8640) return -1;
+      a = a1934;
+    }
+  else if (strstr(src,"0407") || strstr(src,"0408"))
+    {
+      if (fMHz < 850 || fMHz > 1720) return -1;
+      a = a0407;
+    }
+  else
+    return -1;
+  L = log10(fMHz/1000.0);
+  for (i=0;i<4;i++)
+    {
+      logS += a[i]*Lp;
+      Lp *= L;
+    }
+  return pow(10.0,logS);
+}

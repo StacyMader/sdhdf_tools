@@ -230,6 +230,7 @@ void sdhdf_get_pcmcal_stokes(double freq,sdhdf_calibration *polCal,int nPolCalCh
 void sdhdf_loadPCM(sdhdf_calibration *polCal,int *nPolCalChan,char *observatory, char *rcvr,char *pcmFile,int av,float av1freq,float av2freq,int pcmClear);
 void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile,float mjd);
 int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile);
+double sdhdf_calibratorFluxDensity(char *src,double fMHz);
 void sdhdf_loadTcal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile);
 int  sdhdf_loadTsys(sdhdf_fileStruct *inFile,int band,float *tsys);
 int  sdhdf_loadPhase(sdhdf_fileStruct *inFile,int band,float *phase);

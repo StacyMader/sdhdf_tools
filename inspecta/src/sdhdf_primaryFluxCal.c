@@ -96,14 +96,12 @@ double polyModel(double fMHz,const double *a,int n)
 // Flux density (Jy) of the chosen model at fMHz, or -1 if outside its valid range
 double sourceFlux(int model,double fMHz,double *modelF,double *modelS,int nModel,double *coeff,int nCoeff)
 {
-  const double a1934[4] = {1.1704,0.2486,-1.6497,0.605334};  // Reynolds 1994
-  const double a0407[4] = {1.3499,-1.0387,-0.3467,0.0861};   // Hugo et al. 2018
   int i;
 
   if (model==1)
-    return (fMHz >= 408 && fMHz <= 8640) ? polyModel(fMHz,a1934,4) : -1;
+    return sdhdf_calibratorFluxDensity("1934-638",fMHz);
   if (model==2)
-    return (fMHz >= 850 && fMHz <= 1720) ? polyModel(fMHz,a0407,4) : -1;
+    return sdhdf_calibratorFluxDensity("0407-658",fMHz);
   if (model==4)
     return polyModel(fMHz,coeff,nCoeff);
   // Tabulated model (frequency ascending)
