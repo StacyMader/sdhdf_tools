@@ -844,6 +844,14 @@ void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *ob
   
   fits_open_file(&fptr,fname,READONLY,&status);
   fits_report_error(stderr,status);
+  if (status)
+    {
+      // Carrying on with a NULL fptr crashes in the next FITS call
+      printf("ERROR: cannot open flux calibration file %s\n",fname);
+      printf("       (with -fluxcal auto this is the entry for MJD %.3f in %s/observatory/%s/calibration/%s/automatic_selection_fluxcal.txt)\n",
+	     mjdObs,runtimeDir,observatory,rcvr);
+      exit(1);
+    }
 
   fits_movnam_hdu(fptr,BINARY_TBL,"FLUX_CAL",1,&status);
   fits_read_key(fptr,TINT,"NCHAN",&nchan,NULL,&status);

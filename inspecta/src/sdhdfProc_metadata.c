@@ -1719,6 +1719,45 @@ void sdhdf_copyAttributes(sdhdf_attributes_struct *in,int n_in,sdhdf_attributes_
     }
 }
 
+// Set the string attribute 'key' to 'value' (added if it is not already in the list)
+void sdhdf_setAttributeString(sdhdf_attributes_struct *attr,int *n,char *key,char *value)
+{
+  int i;
+  for (i=0;i<*n;i++)
+    {
+      if (strcmp(attr[i].key,key)==0)
+	{
+	  attr[i].attributeType = 0;
+	  strcpy(attr[i].value,value);
+	  return;
+	}
+    }
+  if (*n == MAX_ATTRIBUTES)
+    {
+      printf("WARNING: cannot add attribute %s - already have MAX_ATTRIBUTES (%d)\n",key,MAX_ATTRIBUTES);
+      return;
+    }
+  strcpy(attr[*n].key,key);
+  attr[*n].attributeType = 0;
+  strcpy(attr[*n].value,value);
+  (*n)++;
+}
+
+// Copy the string attribute 'key' into value. Returns 1 if found, 0 if not
+int sdhdf_getAttributeString(sdhdf_attributes_struct *attr,int n,char *key,char *value)
+{
+  int i;
+  for (i=0;i<n;i++)
+    {
+      if (strcmp(attr[i].key,key)==0 && attr[i].attributeType==0)
+	{
+	  strcpy(value,attr[i].value);
+	  return 1;
+	}
+    }
+  return 0;
+}
+
 
 void sdhdf_writeAttribute(sdhdf_fileStruct *outFile,char *dataName,sdhdf_attributes_struct *attribute) //,char *attrName,char *result)
 {

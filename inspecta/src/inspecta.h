@@ -211,6 +211,8 @@ void sdhdf_loadDataFreqAttributes(sdhdf_fileStruct *inFile0,int beam,int band,sd
 int sdhdf_getNattributes(sdhdf_fileStruct *inFile,char *dataName);
 void sdhdf_readAttributeFromNum(sdhdf_fileStruct *inFile,char *dataName,int num,sdhdf_attributes_struct *attribute);
 void sdhdf_copyAttributes(sdhdf_attributes_struct *in,int n_in,sdhdf_attributes_struct *out,int *n_out);
+void sdhdf_setAttributeString(sdhdf_attributes_struct *attr,int *n,char *key,char *value);
+int sdhdf_getAttributeString(sdhdf_attributes_struct *attr,int n,char *key,char *value);
 void sdhdf_writeAttribute(sdhdf_fileStruct *outFile,char *dataName,sdhdf_attributes_struct *attr); //char *attrName,char *result);
 
 // Loading data

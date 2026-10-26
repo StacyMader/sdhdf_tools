@@ -273,6 +273,8 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  nchanFreq = inFile->beam[b].bandData[j].astro_data.nFreqDumps;
 	  sdhdf_copyAttributes(inFile->beam[b].bandData[j].astro_obsHeaderAttr,inFile->beam[b].bandData[j].nAstro_obsHeaderAttributes,dataAttributes,&nDataAttributes);
 	  sdhdf_copyAttributes(inFile->beam[b].bandData[j].astro_obsHeaderAttr_freq,inFile->beam[b].bandData[j].nAstro_obsHeaderAttributes_freq,freqAttributes,&nFreqAttributes);
+	  // -tcal scales by the noise source temperature (K); otherwise by its flux density (Jy)
+	  sdhdf_setAttributeString(dataAttributes,&nDataAttributes,"UNIT",(tcal==1) ? "K" : "Jy");
 
 	  // SHOULD CHECK IF THE CAL IS ON OR OFF -- FIX ME
 

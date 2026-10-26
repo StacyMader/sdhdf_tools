@@ -47,6 +47,8 @@ void help()
   printf("-off <filename>   SDHDF file corresponding to 'OFF' source pointing\n");
   printf("-o <filename>     Output SDHDF file containing (ON-OFF)/OFF\n");
   printf("-subtract         Format ON-OFF, instead of (ON-OFF)/OFF\n");
+  printf("-unit <str>       Set the output UNIT attribute (e.g. K when -sclA/-sclB scale by Tsys).\n");
+  printf("                  Default: (ON-OFF)/OFF etc. for the quotients, the input unit for -subtract\n");
   printf("\nEvery ON spectral dump is processed. The OFF must have 1 dump (used for every ON dump)\n");
   printf("or the same number as the ON (paired dump by dump). OFF bands are matched to ON bands by\n");
   printf("frequency. Output flags are the ON and OFF flags combined, plus any channel with no finite result.\n");
@@ -83,6 +85,7 @@ int main(int argc,char *argv[])
   float sclA=1.0;
   float sclB=1.0;
   char scaleOff[128]="NULL";
+  char unit[MAX_STRLEN]="NULL";
 
 
   sdhdf_attributes_struct dataAttributes[MAX_ATTRIBUTES];
@@ -147,6 +150,8 @@ int main(int argc,char *argv[])
 	procType=4;
       else if (strcmp(argv[i],"-scaleOff")==0)
 	strcpy(scaleOff,argv[++i]);
+      else if (strcmp(argv[i],"-unit")==0)
+	strcpy(unit,argv[++i]);
       else if (strcmp(argv[i],"-h")==0) // Should actually free memory
 	exit(1);
       else if (strcmp(argv[i],"-batch")==0)
@@ -303,6 +308,16 @@ int main(int argc,char *argv[])
 	      // Note that this is getting the attributes from the ON file -- really should check if they are the same as in the OFF file
 	      sdhdf_copyAttributes(onFile->beam[b].bandData[i].astro_obsHeaderAttr,onFile->beam[b].bandData[i].nAstro_obsHeaderAttributes,dataAttributes,&nDataAttributes);
 	      sdhdf_copyAttributes(onFile->beam[b].bandData[i].astro_obsHeaderAttr_freq,onFile->beam[b].bandData[i].nAstro_obsHeaderAttributes_freq,freqAttributes,&nFreqAttributes);
+
+	      // The quotient modes are no longer in the input's units; ON-OFF keeps them
+	      if (strcmp(unit,"NULL")!=0)
+		sdhdf_setAttributeString(dataAttributes,&nDataAttributes,"UNIT",unit);
+	      else if (procType==1)
+		sdhdf_setAttributeString(dataAttributes,&nDataAttributes,"UNIT","(ON-OFF)/OFF");
+	      else if (procType==3)
+		sdhdf_setAttributeString(dataAttributes,&nDataAttributes,"UNIT","ON/(OFF-ON)");
+	      else if (procType==4)
+		sdhdf_setAttributeString(dataAttributes,&nDataAttributes,"UNIT","ON/OFF");
 
 	      sdhdf_writeSpectrumData(outFile,onFile->beamHeader[b].label,onFile->beam[b].bandHeader[i].label,b,i,out_data,freq,on->nFreqDumps,nchan,1,npol,ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);
 	      // Written here so that sdhdf_copyRemainder() does not copy the ON-only flags over them

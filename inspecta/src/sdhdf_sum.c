@@ -231,6 +231,17 @@ int main(int argc,char *argv[])
 		}
 	      ndump = inFile->beam[b].bandHeader[jb].ndump;
 	      sdhdf_loadBandData(inFile,b,jb,1);
+	      {
+		char unit0[MAX_STRLEN],unitIn[MAX_STRLEN];
+		if (sdhdf_getAttributeString(dataAttributes,nDataAttributes,"UNIT",unit0) &&
+		    sdhdf_getAttributeString(inFile->beam[b].bandData[jb].astro_obsHeaderAttr,inFile->beam[b].bandData[jb].nAstro_obsHeaderAttributes,"UNIT",unitIn) &&
+		    strcmp(unit0,unitIn)!=0)
+		  {
+		    printf("ERROR: %s band %s is in units of >%s<, but %s is in >%s<. Cannot sum different units\n",fname[j],
+			   inFile->beam[b].bandHeader[jb].label,unitIn,fname[0],unit0);
+		    exit(1);
+		  }
+	      }
 	      in = &(inFile->beam[b].bandData[jb].astro_data);
 	      inP[0] = in->pol1; inP[1] = in->pol2; inP[2] = in->pol3; inP[3] = in->pol4;
 
