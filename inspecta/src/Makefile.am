@@ -1,5 +1,7 @@
 LIBS = -lcfitsio -lhdf5 -lerfa -lcalceph
 
+dist_bin_SCRIPTS = sdhdf_fetchFluxcal
+
 bin_PROGRAMS = sdhdf_describe \
   sdhdf_checkFile \
   sdhdf_simulate \
