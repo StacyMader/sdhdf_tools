@@ -47,6 +47,7 @@
 #define VNUM "v1.0"
 #define MAX_MODEL 65536
 #define MAX_POL_CAL_CHAN 4096    // as in sdhdf_calibrate.c
+#define MAX_COEFF 16
 
 void help()
 {
@@ -64,7 +65,10 @@ void help()
   printf("                  0407-658 (Hugo et al. 2018, valid 850-1720 MHz; channels outside are given zero weight)\n");
   printf("-model <file>     Flux model as a text file of 'frequency (MHz)  flux density (Jy)', e.g. from -scal.\n");
   printf("                  Linearly interpolated; zero weight outside its range or where the flux is <= 0\n");
-  printf("-scal <file>      Instead of a .fluxcal, measure the source: S_src = S_cal * Dsrc/Dcal, with S_cal from\n");
+  printf("-coeff c0 c1 ...  Flux model log10(S/Jy) = c0 + c1 L + c2 L^2 + ..., L = log10(f/GHz), e.g. a fit from\n");
+  printf("                  the ATCA calibrator database or PSRCHIVE fluxcal.cfg (up to %d coefficients).\n",MAX_COEFF);
+  printf("                  No validity range is applied: use it only within the frequency range of the fit\n");
+  printf("-scal <file>     Instead of a .fluxcal, measure the source: S_src = S_cal * Dsrc/Dcal, with S_cal from\n");
   printf("                  this .fluxcal file (a path, a file in the runtime calibration directory, or 'nearest'/\n");
   printf("                  'auto' as for sdhdf_calibrate). Writes 'frequency (MHz) S_I (Jy) error S_AA S_BB'\n");
   printf("\nThe .fluxcal file has one channel per noise source channel on a uniform grid covering the\n");
@@ -76,24 +80,32 @@ void help()
   exit(1);
 }
 
-// log10(S/Jy) = a0 + a1 L + a2 L^2 + a3 L^3, L = log10(f/GHz) (PSRCHIVE fluxcal.cfg)
-double polyModel(double fMHz,const double a[4])
+// log10(S/Jy) = a0 + a1 L + a2 L^2 + ..., L = log10(f/GHz) (as in PSRCHIVE fluxcal.cfg)
+double polyModel(double fMHz,const double *a,int n)
 {
-  double L = log10(fMHz/1000.0);
-  return pow(10.0,a[0] + a[1]*L + a[2]*L*L + a[3]*L*L*L);
+  double L = log10(fMHz/1000.0),logS=0,Lp=1;
+  int i;
+  for (i=0;i<n;i++)
+    {
+      logS += a[i]*Lp;
+      Lp *= L;
+    }
+  return pow(10.0,logS);
 }
 
 // Flux density (Jy) of the chosen model at fMHz, or -1 if outside its valid range
-double sourceFlux(int model,double fMHz,double *modelF,double *modelS,int nModel)
+double sourceFlux(int model,double fMHz,double *modelF,double *modelS,int nModel,double *coeff,int nCoeff)
 {
   const double a1934[4] = {1.1704,0.2486,-1.6497,0.605334};  // Reynolds 1994
   const double a0407[4] = {1.3499,-1.0387,-0.3467,0.0861};   // Hugo et al. 2018
   int i;
 
   if (model==1)
-    return (fMHz >= 408 && fMHz <= 8640) ? polyModel(fMHz,a1934) : -1;
+    return (fMHz >= 408 && fMHz <= 8640) ? polyModel(fMHz,a1934,4) : -1;
   if (model==2)
-    return (fMHz >= 850 && fMHz <= 1720) ? polyModel(fMHz,a0407) : -1;
+    return (fMHz >= 850 && fMHz <= 1720) ? polyModel(fMHz,a0407,4) : -1;
+  if (model==4)
+    return polyModel(fMHz,coeff,nCoeff);
   // Tabulated model (frequency ascending)
   if (fMHz < modelF[0] || fMHz > modelF[nModel-1])
     return -1;
@@ -123,9 +135,11 @@ int main(int argc,char *argv[])
   char fnameOn[MAX_STRLEN]="",fnameOff[MAX_STRLEN]="",outName[MAX_STRLEN]="";
   char srcName[MAX_STRLEN]="",modelFile[MAX_STRLEN]="",scalFile[MAX_STRLEN]="";
   sdhdf_fileStruct *onFile,*offFile;
-  int model=0; // 1 = 1934-638, 2 = 0407-658, 3 = tabulated
+  int model=0; // 1 = 1934-638, 2 = 0407-658, 3 = tabulated, 4 = -coeff
   double *modelF=NULL,*modelS=NULL;
   int nModel=0;
+  double coeff[MAX_COEFF];
+  int nCoeff=0;
   sdhdf_fluxCalibration *scal=NULL;
   int nScal=0;
 
@@ -150,6 +164,22 @@ int main(int argc,char *argv[])
 	strcpy(srcName,argv[++i]);
       else if (strcmp(argv[i],"-model")==0)
 	strcpy(modelFile,argv[++i]);
+      else if (strcmp(argv[i],"-coeff")==0)
+	{
+	  // Every following argument that is a number (coefficients can be negative)
+	  char *end;
+	  while (i+1 < argc)
+	    {
+	      double v = strtod(argv[i+1],&end);
+	      if (end==argv[i+1] || *end!='\0') break;
+	      if (nCoeff == MAX_COEFF)
+		{printf("ERROR: more than %d -coeff values\n",MAX_COEFF); exit(1);}
+	      coeff[nCoeff++] = v;
+	      i++;
+	    }
+	  if (nCoeff==0)
+	    {printf("ERROR: -coeff needs at least one coefficient\n"); exit(1);}
+	}
       else if (strcmp(argv[i],"-scal")==0)
 	strcpy(scalFile,argv[++i]);
       else if (strcmp(argv[i],"-h")==0)
@@ -183,6 +213,14 @@ int main(int argc,char *argv[])
       scal = (sdhdf_fluxCalibration *)malloc(sizeof(sdhdf_fluxCalibration)*MAX_POL_CAL_CHAN);
       sdhdf_getTelescopeDirName(onFile->primary[0].telescope,obsDir);
       sdhdf_loadFluxCal(scal,&nScal,obsDir,onFile->primary[0].rcvr,scalFile,(float)mjd);
+    }
+  else if (nCoeff > 0)
+    {
+      model=4;
+      printf("Flux model: log10(S/Jy) =");
+      for (i=0;i<nCoeff;i++) printf(" %+g L^%d",coeff[i],i);
+      printf(", L = log10(f/GHz); S(1.4 GHz) = %.3f Jy, S(3 GHz) = %.3f Jy\n",polyModel(1400,coeff,nCoeff),polyModel(3000,coeff,nCoeff));
+      printf("WARNING: no validity range is applied to -coeff: check the fit covers the observed bands\n");
     }
   else if (strlen(modelFile) > 0)
     {
@@ -267,7 +305,7 @@ int main(int argc,char *argv[])
 		}
 	      if (scal==NULL)
 		{
-		  sSrc = sourceFlux(model,f,modelF,modelS,nModel);
+		  sSrc = sourceFlux(model,f,modelF,modelS,nModel,coeff,nCoeff);
 		  if (sSrc <= 0) valid=0;
 		}
 	      else
@@ -398,7 +436,15 @@ int main(int argc,char *argv[])
       fits_update_key(fptr,TLONG,"STT_SMJD",&smjd,"[s] Start time (sec past UTC 00h)",&status);
       fits_write_comment(fptr,"Written by INSPECTA sdhdf_primaryFluxCal from the switched noise source",&status);
       fits_write_comment(fptr,(model==1) ? "Flux model: 1934-638, Reynolds (1994)" :
-			 (model==2) ? "Flux model: 0407-658, Hugo et al. (2018), 850-1720 MHz" : "Flux model: tabulated (-model)",&status);
+			 (model==2) ? "Flux model: 0407-658, Hugo et al. (2018), 850-1720 MHz" :
+			 (model==4) ? "Flux model: polynomial in log10(f/GHz) (-coeff)" : "Flux model: tabulated (-model)",&status);
+      if (model==4)
+	{
+	  char coeffStr[1024]="Coefficients:";
+	  for (i=0;i<nCoeff;i++)
+	    snprintf(coeffStr+strlen(coeffStr),sizeof(coeffStr)-strlen(coeffStr)," %.6g",coeff[i]);
+	  fits_write_comment(fptr,coeffStr,&status);
+	}
 
       ttype[0]="DAT_FREQ"; ttype[1]="DAT_WTS"; ttype[2]="S_SYS"; ttype[3]="S_SYSERR"; ttype[4]="S_CAL"; ttype[5]="S_CALERR";
       sprintf(form[0],"%dD",nGrid); sprintf(form[1],"%dE",nGrid);
