@@ -58,7 +58,6 @@ void help()
 }
 
 void determineOffSourceScale(float *freqOffScl,float *offSclA,float *offSclB,int n,double freq,float *sclA2,float *sclB2);
-int findMatchingBand(sdhdf_fileStruct *onFile,sdhdf_fileStruct *offFile,int b,int i);
 
 int main(int argc,char *argv[])
 {
@@ -227,7 +226,7 @@ int main(int argc,char *argv[])
 	      sdhdf_spectralDumpsStruct *on,*off;
 
 	      printf("Processing band: %d\n",i);
-	      j = findMatchingBand(onFile,offFile,b,i);
+	      j = sdhdf_findMatchingBand(onFile,b,i,offFile);
 	      if (j < 0)
 		{
 		  printf("ERROR: no band in OFF file %s matches ON band %s (%.6f-%.6f MHz, %d channels)\n",fnameOff[ii],
@@ -335,28 +334,6 @@ int main(int argc,char *argv[])
 
 
 
-}
-
-// The OFF band covering the same frequencies with the same channelisation as ON band i
-// (beam b), or -1. Bands are matched by frequency, not position: the ON and OFF files
-// can record different band sets (e.g. 5 zoom bands against 1)
-int findMatchingBand(sdhdf_fileStruct *onFile,sdhdf_fileStruct *offFile,int b,int i)
-{
-  int j,jj;
-  sdhdf_bandHeaderStruct *on = &(onFile->beam[b].bandHeader[i]);
-  double chbw = fabs(on->f1 - on->f0)/on->nchan;
-
-  for (jj=-1;jj<offFile->beam[b].nBand;jj++)
-    {
-      sdhdf_bandHeaderStruct *off;
-      j = (jj<0) ? i : jj; // try the same band number first
-      if (j >= offFile->beam[b].nBand)
-	continue;
-      off = &(offFile->beam[b].bandHeader[j]);
-      if (off->nchan == on->nchan && fabs(off->f0 - on->f0) < chbw && fabs(off->f1 - on->f1) < chbw)
-	return j;
-    }
-  return -1;
 }
 
 void determineOffSourceScale(float *freqOffScl,float *offSclA,float *offSclB,int n,double freq,float *sclA2,float *sclB2)

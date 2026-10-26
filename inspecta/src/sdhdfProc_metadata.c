@@ -1960,3 +1960,29 @@ int sdhdf_getTelescopeDirName(char *tel,char *dir)
   return 0;
   
 }
+
+// The band of inFile (beam b) with the same channelisation and frequency coverage as band i
+// of refFile, or -1. Bands are matched by frequency, not position: files can record
+// different band sets (e.g. 5 zoom bands against 1), or name the same band differently.
+// The start/end must agree to within one channel (pre-July 2021 UWL files label channel
+// starts rather than centres, so sit up to half a channel away)
+int sdhdf_findMatchingBand(sdhdf_fileStruct *refFile,int b,int i,sdhdf_fileStruct *inFile)
+{
+  int j,jj;
+  sdhdf_bandHeaderStruct *ref = &(refFile->beam[b].bandHeader[i]);
+  double chbw = fabs(ref->f1 - ref->f0)/ref->nchan;
+
+  if (b >= inFile->nBeam)
+    return -1;
+  for (jj=-1;jj<inFile->beam[b].nBand;jj++)
+    {
+      sdhdf_bandHeaderStruct *in;
+      j = (jj<0) ? i : jj; // try the same band number first
+      if (j >= inFile->beam[b].nBand)
+	continue;
+      in = &(inFile->beam[b].bandHeader[j]);
+      if (in->nchan == ref->nchan && fabs(in->f0 - ref->f0) < chbw && fabs(in->f1 - ref->f1) < chbw)
+	return j;
+    }
+  return -1;
+}

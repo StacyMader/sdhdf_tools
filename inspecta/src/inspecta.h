@@ -235,6 +235,7 @@ int  sdhdf_loadGain(sdhdf_fileStruct *inFile,int band,float *gain);
 // SDHDF identification
 int sdhdf_doWeHave(sdhdf_fileStruct *inFile,char *groupLabel);
 int sdhdf_getBandID(sdhdf_fileStruct *inFile,char *input);
+int sdhdf_findMatchingBand(sdhdf_fileStruct *refFile,int b,int i,sdhdf_fileStruct *inFile);
 
 // Manipulation and processing
 void sdhdf_convertStokes(float p1,float p2,float p3,float p4,float *stokesI,float *stokesQ,float *stokesU,float *stokesV);
