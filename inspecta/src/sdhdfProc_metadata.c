@@ -1254,11 +1254,12 @@ void sdhdf_addHistory(sdhdf_historyStruct *history,int n,char *procName,char *de
   strcpy(host,unameData.nodename);
   
   sprintf(timeDate,"%d-%02d-%02d-%02d:%02d:%02d",tm.tm_year+1900,tm.tm_mon+1,tm.tm_mday,tm.tm_hour,tm.tm_min,tm.tm_sec);
-  strcpy(history[n].date,timeDate);
-  strcpy(history[n].proc_name,procName);
-  strcpy(history[n].proc_descr,descr);
-  strcpy(history[n].proc_args,args);
-  strcpy(history[n].proc_host,host);  
+  // Truncate to the fixed field sizes (args can be up to MAX_ARGLEN, longer than proc_args)
+  snprintf(history[n].date,sizeof(history[n].date),"%s",timeDate);
+  snprintf(history[n].proc_name,sizeof(history[n].proc_name),"%s",procName);
+  snprintf(history[n].proc_descr,sizeof(history[n].proc_descr),"%s",descr);
+  snprintf(history[n].proc_args,sizeof(history[n].proc_args),"%s",args);
+  snprintf(history[n].proc_host,sizeof(history[n].proc_host),"%s",host);
 }
 
 

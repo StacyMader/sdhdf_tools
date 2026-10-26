@@ -410,6 +410,17 @@ int main(int argc,char *argv[])
       sdhdf_writeBandHeader(outFile,inBandParams,file0->beamHeader[b].label,file0->beam[b].nBand,1,file0->primary[0].hdr_defn_version);
       free(inBandParams);
     }
+  // Options only (not the input files), so that they are never truncated: sdhdf_calibrate
+  // reads them to tell whether the result is a sum or a mean
+  {
+    char opts[MAX_STRLEN];
+    snprintf(opts,sizeof(opts),"%s%s",divN ? "-divN " : "",weightRMS ? "-weight rms " : "");
+    if (clip > 0)
+      snprintf(opts+strlen(opts),sizeof(opts)-strlen(opts),"-clip %g ",clip);
+    snprintf(opts+strlen(opts),sizeof(opts)-strlen(opts),"-o %s (%d input files)",outFileName,nFiles);
+    sdhdf_addHistory(file0->history,file0->nHistory,"sdhdf_sum","INSPECTA software to sum spectra",opts);
+    file0->nHistory++;
+  }
   sdhdf_writeHistory(outFile,file0->history,file0->nHistory);
   sdhdf_copyRemainder(file0,outFile,0);
 

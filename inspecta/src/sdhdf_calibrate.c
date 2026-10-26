@@ -144,8 +144,65 @@ int main(int argc,char *argv[])
     }
 
 }
+// 1 if procArgs contains any of the space-separated options in opts
+static int hasOption(char *procArgs,const char *opts[],int nOpts)
+{
+  char copy[1024],*tok;
+  int i;
+  strncpy(copy,procArgs,1023); copy[1023]='\0';
+  for (tok=strtok(copy," \t\n");tok!=NULL;tok=strtok(NULL," \t\n"))
+    for (i=0;i<nOpts;i++)
+      if (strcmp(tok,opts[i])==0) return 1;
+  return 0;
+}
+
+// Whether the astronomy data are time-weighted sums (1) or means (0), from the file's
+// history. The noise source spectra are always per-dump means, so the ratio
+// astronomy/noise source only gives K or Jy if the astronomy is a mean too:
+// sdhdf_modify -T/-Tsum/-tsum forms sum(w*x) with w = dump time x channel width (the
+// weights then hold sum(w)), so those data must be divided by the weights first.
+// Combinations that are neither (e.g. a plain sdhdf_sum of means) are an error.
+int dataAreTimeSums(sdhdf_fileStruct *inFile)
+{
+  const char *sumOpts[]  = {"-T","-Tsum","-tsum"};
+  const char *meanOpts[] = {"-Tav","-tav"};
+  const char *sumMeanOpts[] = {"-divN","-weight","-clip"};
+  int i,sums=0;
+
+  for (i=0;i<inFile->nHistory;i++)
+    {
+      char *proc = inFile->history[i].proc_name;
+      char *pargs = inFile->history[i].proc_args;
+      if (strcmp(proc,"sdhdf_modify")==0)
+	{
+	  if (hasOption(pargs,sumOpts,3)) sums=1;
+	  else if (hasOption(pargs,meanOpts,2)) sums=0;
+	}
+      else if (strcmp(proc,"sdhdf_sum")==0)
+	{
+	  int mean = hasOption(pargs,sumMeanOpts,3);
+	  if (mean==1 && sums==1)
+	    {
+	      printf("ERROR: %s holds a mean (sdhdf_sum %s) of time-summed spectra, which cannot be calibrated.\n",inFile->fname,pargs);
+	      printf("       Calibrate the files first, or time-average them with sdhdf_modify -Tav instead of -T\n");
+	      exit(1);
+	    }
+	  if (mean==0 && sums==0)
+	    {
+	      printf("ERROR: %s holds a plain sum (sdhdf_sum %s) of time-averaged spectra, which cannot be calibrated.\n",inFile->fname,pargs);
+	      printf("       Calibrate the files first, or use sdhdf_sum -divN\n");
+	      exit(1);
+	    }
+	}
+      else if (strcmp(proc,"sdhdf_calibrate")==0)
+	sums=0;
+    }
+  return sums;
+}
+
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity)
 {
+  int timeSums;
   int ii,i,c,j,k,b;
   sdhdf_fileStruct *inFile,*outFile;
   int nbeam,npol,nchan,ndump,nchanFreq,load_nchanCal;
@@ -218,6 +275,9 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
   sdhdf_openFile(fname,inFile,1);
   sdhdf_openFile(oname,outFile,3);
   sdhdf_loadMetaData(inFile);
+  timeSums = dataAreTimeSums(inFile);
+  if (timeSums==1)
+    printf("The astronomy data are time-weighted sums (sdhdf_modify -T): dividing by the weights to form means before calibrating\n");
 
   nbeam = inFile->nBeam;
   sdhdf_allocateBeamMemory(outFile,nbeam);
@@ -462,7 +522,15 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  measured_bb = inFile->beam[b].bandData[j].astro_data.pol2[ii+k*nchan];
 		  measured_rab = inFile->beam[b].bandData[j].astro_data.pol3[ii+k*nchan];
 		  measured_iab = inFile->beam[b].bandData[j].astro_data.pol4[ii+k*nchan];
-		  
+		  if (timeSums==1)
+		    {
+		      float w = inFile->beam[b].bandData[j].astro_data.dataWeights[ii+k*nchan];
+		      if (w > 0)
+			{measured_aa /= w; measured_bb /= w; measured_rab /= w; measured_iab /= w;}
+		      else
+			measured_aa = measured_bb = measured_rab = measured_iab = 0;
+		    }
+
 		  if (polCalMethod == 0) // Take closest value
 		    {
 		      int iCal;
