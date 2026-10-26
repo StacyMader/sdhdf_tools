@@ -21,7 +21,9 @@
 #include <string.h>
 #include "inspecta.h"
 #include "fitsio.h"
-#include <complex.h> 
+#include <complex.h>
+#include <dirent.h>
+#include <unistd.h>
 
 void sdhdf_set_pcm_response(sdhdf_calibration *polCal,double complex J1[2][2],double complex J2[2][2],double complex J3[2][2],double complex J4[2][2],
 			    double complex J5[2][2],double complex J6[2][2],double complex J7[2][2]);
@@ -780,8 +782,68 @@ void sdhdf_loadTcal(sdhdf_fluxCalibration *fluxCal,int *nFluxCal,char *observato
   fclose(fin);
 }
 //
+// The .fluxcal file in <runtime>/observatory/<observatory>/calibration/<rcvr>/ observed
+// closest in time to mjdObs (from each file's STT_IMJD/STT_SMJD). Its name is copied
+// into fluxCalFile. Returns 1 if one was found, 0 if not
+//
+int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile)
+{
+  char dirName[1024],fname[2048];
+  DIR *dir;
+  struct dirent *ent;
+  double bestDiff=-1,bestMJD=0;
+
+  sprintf(dirName,"%s/observatory/%s/calibration/%s",runtimeDir,observatory,rcvr);
+  if (!(dir = opendir(dirName)))
+    return 0;
+  while ((ent = readdir(dir)) != NULL)
+    {
+      fitsfile *fptr;
+      int status=0;
+      long imjd=0;
+      double smjd=0,mjd;
+      size_t len = strlen(ent->d_name);
+
+      if (len < 8 || strcmp(ent->d_name+len-8,".fluxcal")!=0)
+	continue;
+      sprintf(fname,"%s/%s",dirName,ent->d_name);
+      fits_open_file(&fptr,fname,READONLY,&status);
+      if (status)
+	{
+	  printf("WARNING: cannot open %s - ignoring it\n",fname);
+	  continue;
+	}
+      fits_read_key(fptr,TLONG,"STT_IMJD",&imjd,NULL,&status);
+      fits_read_key(fptr,TDOUBLE,"STT_SMJD",&smjd,NULL,&status);
+      if (status)
+	{
+	  printf("WARNING: cannot read the observation date (STT_IMJD/STT_SMJD) from %s - ignoring it\n",fname);
+	  status=0;
+	  fits_close_file(fptr,&status);
+	  continue;
+	}
+      fits_close_file(fptr,&status);
+      mjd = imjd + smjd/86400.0;
+      if (bestDiff < 0 || fabs(mjd-mjdObs) < bestDiff)
+	{
+	  bestDiff = fabs(mjd-mjdObs);
+	  bestMJD  = mjd;
+	  strcpy(fluxCalFile,ent->d_name);
+	}
+    }
+  closedir(dir);
+  if (bestDiff < 0)
+    return 0;
+  printf("Using flux calibration file %s: the nearest in time, observed %.1f days %s MJD %.3f\n",fluxCalFile,bestDiff,(bestMJD < mjdObs) ? "before" : "after",mjdObs);
+  if (bestDiff > 30)
+    printf("WARNING: the nearest flux calibration file is %.0f days from the observation - the flux scale may be poor (sdhdf_fetchFluxcal downloads new ones)\n",bestDiff);
+  return 1;
+}
+
+//
 // Routine to load a flux calibration file
-// if "auto" then automatically choose a sensible file
+// if "auto" then use automatic_selection_fluxcal.txt, falling back to the nearest file in time;
+// if "nearest" then the nearest file in time
 //
 void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile,float mjdObs)
 {
@@ -810,34 +872,50 @@ void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *ob
       exit(1);
     }
   strcpy(runtimeDir,getenv("SDHDF_RUNTIME"));
-  if (strcmp(fluxCalFile,"auto")==0)
+  // "auto": the automatic_selection_fluxcal.txt entry for this MJD if that file is present,
+  // otherwise the nearest in time. "nearest": always the nearest in time
+  if (strcmp(fluxCalFile,"auto")==0 || strcmp(fluxCalFile,"nearest")==0)
     {
-      FILE *fin;
-      char line[1024];
-      char loadName[1024];
-      float mjd0,mjd1;
-      sprintf(fname,"%s/observatory/%s/calibration/%s/automatic_selection_fluxcal.txt",runtimeDir,observatory,rcvr);
-      if (!(fin = fopen(fname,"r")))
+      int found=0;
+      if (strcmp(fluxCalFile,"auto")==0)
 	{
-	  printf("Error: unable to open file %s\n",fname);
-	  exit(1);
-	}
-      while (!feof(fin))
-	{
-	  if (fgets(line,1024,fin)!=NULL)
+	  FILE *fin;
+	  char line[1024];
+	  char loadName[1024];
+	  float mjd0,mjd1;
+	  sprintf(fname,"%s/observatory/%s/calibration/%s/automatic_selection_fluxcal.txt",runtimeDir,observatory,rcvr);
+	  if ((fin = fopen(fname,"r")))
 	    {
-	      if (line[0]!='#') // Not a comment line
+	      while (!feof(fin))
 		{
-		  sscanf(line,"%s %f %f",loadName,&mjd0,&mjd1);
-		  if (mjd0 < mjdObs && mjd1 > mjdObs)
+		  if (fgets(line,1024,fin)!=NULL)
 		    {
-		      strcpy(fluxCalFile,loadName);
-		      break;
+		      if (line[0]!='#' && sscanf(line,"%s %f %f",loadName,&mjd0,&mjd1)==3) // Not a comment line
+			{
+			  if (mjd0 < mjdObs && mjd1 > mjdObs)
+			    {
+			      sprintf(fname,"%s/observatory/%s/calibration/%s/%s",runtimeDir,observatory,rcvr,loadName);
+			      if (access(fname,R_OK)==0)
+				{
+				  strcpy(fluxCalFile,loadName);
+				  found=1;
+				  printf("Using flux calibration file %s (automatic_selection_fluxcal.txt entry for MJD %.3f)\n",fluxCalFile,mjdObs);
+				}
+			      else
+				printf("WARNING: automatic_selection_fluxcal.txt gives %s for MJD %.3f, but it is not in the runtime directory - using the nearest file in time instead\n",loadName,mjdObs);
+			      break;
+			    }
+			}
 		    }
 		}
+	      fclose(fin);
 	    }
 	}
-      fclose(fin);
+      if (found==0 && sdhdf_nearestFluxCal(runtimeDir,observatory,rcvr,mjdObs,fluxCalFile)==0)
+	{
+	  printf("ERROR: no flux calibration files in %s/observatory/%s/calibration/%s (sdhdf_fetchFluxcal downloads them)\n",runtimeDir,observatory,rcvr);
+	  exit(1);
+	}
     }
   sprintf(fname,"%s/observatory/%s/calibration/%s/%s",runtimeDir,observatory,rcvr,fluxCalFile);
   printf("Opening: %s\n",fname);

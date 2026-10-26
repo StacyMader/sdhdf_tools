@@ -1,0 +1,97 @@
+#!/bin/sh
+#
+# sdhdf_fetchFluxcal: download the Parkes UWL flux calibration (.fluxcal) files published at
+# https://www.parkes.atnf.csiro.au/observing/Calibration_and_Data_Processing_Files.html
+# into the INSPECTA runtime directory, so that sdhdf_calibrate -fluxcal auto/nearest can use them.
+# Files already present are skipped. Needs curl.
+
+BASE="https://www.parkes.atnf.csiro.au/observing"
+PAGE="$BASE/Calibration_and_Data_Processing_Files.html"
+DEST=""
+SRC="1934 0407"
+DRYRUN=0
+
+usage()
+{
+  cat <<EOF
+sdhdf_fetchFluxcal: download the published Parkes UWL flux calibration files
+
+Command line arguments:
+
+-h               This help
+-d <directory>   Download into this directory
+                 (default \$SDHDF_RUNTIME/observatory/parkes/calibration/UWL)
+-src <name>      Only files from this calibrator: 1934 or 0407 (default: both)
+-n               List the files that would be downloaded, without downloading
+
+Example:
+
+sdhdf_fetchFluxcal
+EOF
+  exit 1
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h) usage ;;
+    -d) DEST="$2"; shift ;;
+    -src) SRC="$2"; shift ;;
+    -n) DRYRUN=1 ;;
+    *) echo "ERROR: unknown argument >$1<"; usage ;;
+  esac
+  shift
+done
+
+if [ -z "$DEST" ]; then
+  if [ -z "$SDHDF_RUNTIME" ]; then
+    echo "ERROR: set SDHDF_RUNTIME or use -d <directory>"
+    exit 1
+  fi
+  DEST="$SDHDF_RUNTIME/observatory/parkes/calibration/UWL"
+fi
+if [ ! -d "$DEST" ]; then
+  echo "ERROR: directory $DEST does not exist"
+  exit 1
+fi
+
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+if ! curl -sSfL --retry 3 --max-time 120 "$PAGE" -o "$TMP/page.html"; then
+  echo "ERROR: unable to download $PAGE"
+  exit 1
+fi
+
+nNew=0; nHave=0; nFail=0
+for s in $SRC; do
+  for path in $(grep -oE "fluxcals/$s/[^\"' >]*\.fluxcal" "$TMP/page.html" | sort -u); do
+    f=$(basename "$path")
+    if [ -f "$DEST/$f" ]; then
+      nHave=$((nHave+1))
+      continue
+    fi
+    if [ $DRYRUN -eq 1 ]; then
+      echo "would download: $f ($s)"
+      nNew=$((nNew+1))
+      continue
+    fi
+    # Download to a temporary file and only keep a complete FITS file: a truncated
+    # .fluxcal in the runtime directory would otherwise be picked by sdhdf_calibrate
+    if curl -sSfL --retry 3 --max-time 300 "$BASE/$path" -o "$TMP/$f" && [ "$(head -c 6 "$TMP/$f")" = "SIMPLE" ]; then
+      mv "$TMP/$f" "$DEST/$f"
+      echo "downloaded: $f ($s)"
+      nNew=$((nNew+1))
+    else
+      echo "WARNING: failed to download $BASE/$path"
+      rm -f "$TMP/$f"
+      nFail=$((nFail+1))
+    fi
+  done
+done
+
+if [ $DRYRUN -eq 1 ]; then
+  echo "$nNew file(s) to download, $nHave already in $DEST"
+else
+  echo "$nNew file(s) downloaded, $nHave already in $DEST, $nFail failed"
+fi
+[ $nFail -eq 0 ]

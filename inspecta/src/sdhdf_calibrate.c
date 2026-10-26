@@ -51,6 +51,13 @@ void help()
   printf("\nCommand line arguments:\n\n");
   printf("-h                This help\n");
   printf("-e <ext>          Output file extension\n");
+  printf("-fluxcal <file>   Flux calibration file (in $SDHDF_RUNTIME/observatory/<obs>/calibration/<rcvr>/),\n");
+  printf("                  giving spectra in Jy. 'auto' (the default): the automatic_selection_fluxcal.txt\n");
+  printf("                  entry for the observation date if that file is present, otherwise the file\n");
+  printf("                  nearest in time. 'nearest': always the file nearest in time. The file used and\n");
+  printf("                  its distance in days are printed (warning if > 30 days). sdhdf_fetchFluxcal\n");
+  printf("                  downloads the published Parkes files\n");
+  printf("-tcal             Calibrate with the noise source temperature instead, giving spectra in K\n");
   printf("-opacity          Apply ITU-R P.676 atmospheric opacity correction using\n");
   printf("                  ground weather recorded in the file (skipped with a\n");
   printf("                  warning where weather data is unavailable, e.g. older\n");
