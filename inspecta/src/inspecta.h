@@ -231,6 +231,7 @@ void sdhdf_loadPCM(sdhdf_calibration *polCal,int *nPolCalChan,char *observatory,
 void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile,float mjd);
 int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile);
 double sdhdf_calibratorFluxDensity(char *src,double fMHz);
+double sdhdf_planetDistanceKm(double mjd,int body);
 void sdhdf_loadTcal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile);
 int  sdhdf_loadTsys(sdhdf_fileStruct *inFile,int band,float *tsys);
 int  sdhdf_loadPhase(sdhdf_fileStruct *inFile,int band,float *phase);

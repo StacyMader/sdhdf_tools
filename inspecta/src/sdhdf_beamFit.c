@@ -36,6 +36,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdarg.h>
+#include <ctype.h>
 #include "inspecta.h"
 #include "hdf5.h"
 #include "TKnonlinearFit.h"
@@ -59,6 +60,8 @@ typedef struct {
   double par[2][5];       // amplitude, centre (arcmin), FWHM (arcmin), baseline, slope
   double err[2][5];
   double rms[2];
+  double mjd;             // mean MJD of the scan
+  char rcvr[64];          // receiver (primary header)
 } scanFitStruct;
 
 void help()
@@ -72,11 +75,23 @@ void help()
   printf("-flux <Jy>        Source flux density (default: the 1934-638/0407-658 model at the band centre).\n");
   printf("                  Needed for the gain, efficiencies and SEFD\n");
   printf("-diameter <m>     Telescope diameter for the efficiencies (default 64)\n");
+  printf("-tb <K>           Planet (Jupiter, Venus) disk brightness temperature. Default only for Jupiter:\n");
+  printf("                  136/140/142 K at 22.0/23.7/24.0 GHz, interpolated, held constant outside\n");
+  printf("-csv <file>       Write the Jy/K factors (1/gain per pol) as a CSV for sdhdf_fluxScale\n");
+  printf("-csvTmb <file>    Write 1/eta_MB per pol (T_A -> T_MB) as a CSV for sdhdf_fluxScale -unit K\n");
   printf("-allDumps         Fit every dump (default: only dumps with FSTAT 2 or 3, ramping/scanning, if recorded)\n");
   printf("-o <file>         Also write the results to this file\n");
   printf("\nInput: one file per scan (all bands in each file are fitted). The scan direction is found from\n");
   printf("the positions. The continuum level is converted to K with the noise source (Tcal as for\n");
-  printf("sdhdf_calibrate -tcal); without noise source data it stays in counts and no efficiencies are given.\n");
+  printf("sdhdf_calibrate -tcal). Without noise source data, the per-dump system temperature recorded in\n");
+  printf("RPFITS (legacy_tsys, from rpfits2sdhdf) is used if present; otherwise the level stays in counts\n");
+  printf("and no efficiencies are given. A file holding several scans (e.g. an RPFITS RA and Dec scan)\n");
+  printf("is split into its scans; EW and NS scans in the same file are paired with each other.\n");
+  printf("\nJupiter or Venus (source name): S is the disk's total flux from Tb and the angular diameter at the scan\n");
+  printf("time (DE436); the gain and efficiencies use the point-source equivalent S K, K = (1-exp(-x^2))/x^2,\n");
+  printf("x^2 = ln2 (disk/beam)^2 with the beam 1.22 lambda/D_ill (D_ill = 54.5 m above 8 GHz, else 64 m),\n");
+  printf("and the main beam solid angle uses the FWHMs deconvolved for the disk (FWHM^2 - ln2/2 disk^2).\n");
+  printf("No atmospheric opacity correction is made.\n");
   printf("\nModel: T(x) = A exp(-4 ln2 (x-x0)^2/FWHM^2) + b0 + b1 (x-x0)\n");
   printf("\nExample:\n\n");
   printf("sdhdf_beamFit uwl_220916_220704_2.hdf uwl_220916_220944_2.hdf\n");
@@ -234,6 +249,81 @@ int dumpLevels(sdhdf_fileStruct *inFile,int b,int i,int ch0,int ch1,int ndump,do
   return 1;
 }
 
+// Per-dump system temperature (K) of each receptor recorded in RPFITS: rpfits2sdhdf writes
+// sqrt(Tsys) of X and Y as metadata/legacy_tsys [ndump][2]. Returns 0 if there is none
+int legacyTsysLevels(sdhdf_fileStruct *inFile,int b,int i,int ndump,double *out[2])
+{
+  char path[MAX_STRLEN];
+  hid_t dset,space;
+  hsize_t dims[2];
+  float *buf;
+  int d,ok=0;
+
+  sprintf(path,"%s/%s/metadata/legacy_tsys",inFile->beamHeader[b].label,inFile->beam[b].bandHeader[i].label);
+  if (H5Lexists(inFile->fileID,path,H5P_DEFAULT) <= 0) return 0;
+  dset = H5Dopen2(inFile->fileID,path,H5P_DEFAULT);
+  space = H5Dget_space(dset);
+  if (H5Sget_simple_extent_ndims(space)==2 && H5Sget_simple_extent_dims(space,dims,NULL)==2 &&
+      dims[0]==(hsize_t)ndump && dims[1]==2)
+    {
+      buf = (float *)malloc(sizeof(float)*2*ndump);
+      H5Dread(dset,H5T_NATIVE_FLOAT,H5S_ALL,H5S_ALL,H5P_DEFAULT,buf);
+      for (d=0;d<ndump;d++) {out[0][d] = buf[2*d]*buf[2*d]; out[1][d] = buf[2*d+1]*buf[2*d+1];}
+      free(buf);
+      ok = 1;
+    }
+  H5Sclose(space); H5Dclose(dset);
+  return ok;
+}
+
+// Planets as flux calibrators (cf. atnf-pkspoint BeamEfficiency.get_planet_flux). Returns the
+// disk's total flux density (Jy) from a brightness temperature tb (K; <= 0 for the default,
+// which only Jupiter has: 136/140/142 K at 22.0/23.7/24.0 GHz from RCrA 13mm/misc/jupiter.readme)
+// and the angular diameter at the scan time, and fills the disk diameter (arcsec) and the Baars
+// disk-dilution factor K. Returns -1 if src is not a planet in the table, there is no Tb, or
+// the ephemeris fails
+double planetFlux(char *src,double fMHz,double mjd,double tb,double *diskArcsec,double *kFactor)
+{
+  // name, DE436 body (barycentre), radius (km; equatorial, Venus solid surface)
+  const char *name[2] = {"jupiter","venus"};
+  const int body[2] = {5,2};
+  const double radiusKm[2] = {71492.0,6051.8};
+  const double tbF[3] = {22000.0,23700.0,24000.0},tbT[3] = {136.0,140.0,142.0};
+  double dist,theta,beam,x2,lambda,dIll,omega;
+  char low[MAX_STRLEN];
+  int k,ip=-1;
+
+  for (k=0;src[k] && k<MAX_STRLEN-1;k++) low[k] = tolower((unsigned char)src[k]);
+  low[k] = '\0';
+  for (k=0;k<2;k++) if (strstr(low,name[k])) ip = k;
+  if (ip < 0) return -1;
+  if (tb <= 0 && ip == 0)
+    {
+      if (fMHz <= tbF[0]) tb = tbT[0];
+      else if (fMHz >= tbF[2]) tb = tbT[2];
+      else for (k=0;k<2;k++)
+	     if (fMHz <= tbF[k+1]) {tb = tbT[k] + (tbT[k+1]-tbT[k])*(fMHz-tbF[k])/(tbF[k+1]-tbF[k]); break;}
+    }
+  if (tb <= 0)
+    {
+      static int warned = 0;
+      if (!warned) printf("WARNING: no default brightness temperature for %s: give -tb <K> for its flux scale\n",src);
+      warned = 1;
+      return -1;
+    }
+  if ((dist = sdhdf_planetDistanceKm(mjd,body[ip])) <= 0) return -1;
+  theta = 2.0*atan(radiusKm[ip]/dist);           // full disk (rad)
+  lambda = SPEED_LIGHT/(fMHz*1e6);
+  dIll = (fMHz >= 8000) ? 54.5 : 64.0;
+  beam = 1.22*lambda/dIll;
+  x2 = M_LN2*pow(theta/beam,2);
+  *kFactor = (x2 > 0) ? (1.0-exp(-x2))/x2 : 1.0;
+  *diskArcsec = theta*180.0/M_PI*3600.0;
+  omega = M_PI*pow(theta/2.0,2);
+  // Rayleigh-Jeans: S = 2 k Tb nu^2/c^2 Omega
+  return 1e26*2.0*BOLTZMANN*tb*pow(fMHz*1e6/SPEED_LIGHT,2)*omega;
+}
+
 double gaussLin(double x,const double *par,int obsNum)
 {
   double u = x-par[1];
@@ -327,9 +417,9 @@ int main(int argc,char *argv[])
   int i,j,k,b,p,d;
   char fname[MAX_FILES][MAX_STRLEN];
   int nFiles=0,nScan=0,allDumps=0;
-  double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0;
-  char outName[MAX_STRLEN]="";
-  FILE *fout=NULL;
+  double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0,tbSet=-1;
+  char outName[MAX_STRLEN]="",csvName[MAX_STRLEN]="",csvTmbName[MAX_STRLEN]="";
+  FILE *fout=NULL,*fcsv=NULL,*fcsvTmb=NULL;
   sdhdf_fileStruct *inFile;
   scanFitStruct *scan = (scanFitStruct *)calloc(MAX_SCANS,sizeof(scanFitStruct));
   sdhdf_fluxCalibration *tcal = (sdhdf_fluxCalibration *)malloc(sizeof(sdhdf_fluxCalibration)*MAX_POL_CAL_CHAN);
@@ -345,12 +435,22 @@ int main(int argc,char *argv[])
       else if (strcmp(argv[i],"-diameter")==0) sscanf(argv[++i],"%lf",&diameter);
       else if (strcasecmp(argv[i],"-allDumps")==0) allDumps=1;
       else if (strcmp(argv[i],"-o")==0) strcpy(outName,argv[++i]);
+      else if (strcmp(argv[i],"-tb")==0) sscanf(argv[++i],"%lf",&tbSet);
+      else if (strcmp(argv[i],"-csv")==0) strcpy(csvName,argv[++i]);
+      else if (strcmp(argv[i],"-csvTmb")==0) strcpy(csvTmbName,argv[++i]);
       else if (argv[i][0]=='-') {printf("ERROR: unknown argument >%s<\n",argv[i]); exit(1);}
       else strcpy(fname[nFiles++],argv[i]);
     }
   if (nFiles==0) help();
   if (strlen(outName) > 0 && !(fout = fopen(outName,"w")))
     {printf("ERROR: unable to open %s\n",outName); exit(1);}
+  // Same columns as atnf-pkspoint's cal factors CSV, read by sdhdf_fluxScale
+  if (strlen(csvName) > 0 && !(fcsv = fopen(csvName,"w")))
+    {printf("ERROR: unable to open %s\n",csvName); exit(1);}
+  if (strlen(csvTmbName) > 0 && !(fcsvTmb = fopen(csvTmbName,"w")))
+    {printf("ERROR: unable to open %s\n",csvTmbName); exit(1);}
+  if (fcsv) fprintf(fcsv,"epoch,source,freq_mhz,receiver,factor_A_jy_per_k,factor_B_jy_per_k,factor_avg_jy_per_k\n");
+  if (fcsvTmb) fprintf(fcsvTmb,"epoch,source,freq_mhz,receiver,factor_A_k_per_k,factor_B_k_per_k,factor_avg_k_per_k\n");
   inFile = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct));
 
   out2(stdout,fout,"# sdhdf_beamFit %s: per-scan fits (offsets along/across the scan in arcmin from the source position)\n",VNUM);
@@ -359,13 +459,18 @@ int main(int argc,char *argv[])
     {
       char raStr[64],decStr[64];
       double ra0,dec0;
+      int fileHasCal;
 
       sdhdf_initialiseFile(inFile);
       if (sdhdf_openFile(fname[j],inFile,1)==-1)
 	{printf("WARNING: unable to open %s - skipped\n",fname[j]); continue;}
       sdhdf_loadMetaData(inFile);
-      if (readCompoundString(inFile->fileID,"metadata/beam_params","RA",raStr,64) &&
-	  readCompoundString(inFile->fileID,"metadata/beam_params","DEC",decStr,64))
+      // Catalogue position: beam_params RA/DEC (SDHDF < 4.0) or beam_parameters
+      // RIGHT_ASCENSION/DECLINATION (4.0; not written by rpfits2sdhdf)
+      if ((readCompoundString(inFile->fileID,"metadata/beam_params","RA",raStr,64) &&
+	   readCompoundString(inFile->fileID,"metadata/beam_params","DEC",decStr,64)) ||
+	  (readCompoundString(inFile->fileID,"metadata/beam_parameters","RIGHT_ASCENSION",raStr,64) &&
+	   readCompoundString(inFile->fileID,"metadata/beam_parameters","DECLINATION",decStr,64)))
 	{
 	  ra0  = hmsToDeg(raStr,1);
 	  dec0 = hmsToDeg(decStr,0);
@@ -397,11 +502,13 @@ int main(int argc,char *argv[])
 	  free(fs); free(vr); free(vd);
 	}
       // historyLog.dat: before MJD 59416 the astronomy and noise source data streams are not
-      // normalised by the number of hits, so they are on different (~1000x) scales
-      if (inFile->beam[0].bandData[0].astro_obsHeader[0].mjd < 59416)
+      // normalised by the number of hits, so they are on different (~1000x) scales. (Only for
+      // files with noise source data: e.g. RPFITS conversions have none)
+      fileHasCal = (inFile->beam[0].calBandHeader && inFile->beam[0].calBandHeader[0].nchan > 0);
+      if (fileHasCal && inFile->beam[0].bandData[0].astro_obsHeader[0].mjd < 59416)
 	printf("WARNING: %s is from before MJD 59416 (astronomy and noise source data not normalised by hits): "
 	       "temperatures, gain and efficiencies are not valid; beam widths and offsets are\n",fname[j]);
-      if (nTcal==0)
+      if (nTcal==0 && fileHasCal)
 	{
 	  sdhdf_getTelescopeDirName(inFile->primary[0].telescope,obsDir);
 	  sdhdf_loadTcal(tcal,&nTcal,obsDir,inFile->primary[0].rcvr,"tcal_noflag.dat");
@@ -414,13 +521,11 @@ int main(int argc,char *argv[])
 	      sdhdf_bandHeaderStruct *bh = &(inFile->beam[b].bandHeader[i]);
 	      int ndump = bh->ndump, nchan = bh->nchan, ch0, ch1, n=0, use;
 	      double lo,hi,fc,dfch,*lev[2],*fstat,*xs,*ys,kPerCount[2]={1,1};
-	      double rangeEW,rangeNS,minA=1e30,maxA=-1e30,minB=1e30,maxB=-1e30,crossSum=0,elSum=0;
-	      double *off_ew,*off_ns;
+	      double *off_ew,*off_ns,*step;
 	      char dsName[MAX_STRLEN];
 	      scanFitStruct *s;
+	      int haveCal=0,*idx,nIdx=0,seg0;
 
-	      if (nScan == MAX_SCANS) {printf("ERROR: more than %d scans\n",MAX_SCANS); exit(1);}
-	      s = &scan[nScan];
 	      // Channel range: frequencies are taken from the band header (low to high)
 	      lo = fmin(bh->f0,bh->f1); hi = fmax(bh->f0,bh->f1); dfch = (hi-lo)/nchan;
 	      if (fr0 > 0)
@@ -447,8 +552,8 @@ int main(int argc,char *argv[])
 	      // Tcal is the sum of the two receptors' tcal_noflag.dat values, as sdhdf_calibrate -tcal
 	      // uses: each receptor's temperature is then on the total-intensity scale (an
 	      // unpolarised source of antenna temperature T gives T in each receptor)
-	      s->haveCal = 0;
-	      if (inFile->beam[b].calBandHeader[i].nchan > 0 && inFile->beam[b].calBandHeader[i].ndump > 0 && nTcal > 0)
+	      if (inFile->beam[b].calBandHeader && inFile->beam[b].calBandHeader[i].nchan > 0 &&
+		  inFile->beam[b].calBandHeader[i].ndump > 0 && nTcal > 0)
 		{
 		  int nc = inFile->beam[b].calBandHeader[i].nchan, ndc = inFile->beam[b].calBandHeader[i].ndump, m=0;
 		  double *dc = (double *)malloc(sizeof(double)*nc),*tc = (double *)malloc(sizeof(double)*nc);
@@ -470,13 +575,38 @@ int main(int argc,char *argv[])
 			  t = tcal[it].scalAA + tcal[it].scalBB;
 			  if (sd > 0 && t > 0) {dc[m] = sd/ndc; tc[m] = t; m++;}
 			}
-		      if (m > 0) {double dm = medianD(dc,m), tm = medianD(tc,m); kPerCount[p] = tm/dm; s->haveCal=1;}
+		      if (m > 0) {double dm = medianD(dc,m), tm = medianD(tc,m); kPerCount[p] = tm/dm; haveCal=1;}
 		    }
 		  free(dc); free(tc);
-		  if (s->haveCal==0) kPerCount[0]=kPerCount[1]=1;
+		  if (haveCal==0) kPerCount[0]=kPerCount[1]=1;
+		}
+
+	      // No noise source: scale by the system temperature recorded in RPFITS, as pyspot does,
+	      // T = counts Tsys/P_off, with Tsys and the off-source power P_off the medians over the
+	      // dumps (the scans are much longer than the beam). The recorded per-dump Tsys does not
+	      // follow the power across a strong source, so it is not used as the level itself
+	      if (!haveCal)
+		{
+		  double *tsysD[2],*tmp = (double *)malloc(sizeof(double)*ndump),tm[2];
+		  tsysD[0] = (double *)malloc(sizeof(double)*ndump); tsysD[1] = (double *)malloc(sizeof(double)*ndump);
+		  if (legacyTsysLevels(inFile,b,i,ndump,tsysD))
+		    {
+		      for (p=0;p<2;p++)
+			{
+			  double pm;
+			  memcpy(tmp,tsysD[p],sizeof(double)*ndump); tm[p] = medianD(tmp,ndump);
+			  memcpy(tmp,lev[p],sizeof(double)*ndump); pm = medianD(tmp,ndump);
+			  kPerCount[p] = (pm > 0) ? tm[p]/pm : 1;
+			}
+		      haveCal = 1;
+		      printf("NOTE: %s %s: K scale from the RPFITS system temperature (median %.1f/%.1f K)\n",
+			     fname[j],bh->label,tm[0],tm[1]);
+		    }
+		  free(tsysD[0]); free(tsysD[1]); free(tmp);
 		}
 
 	      // Offsets from the source (arcmin), along RA (x cos dec) and Dec
+	      idx = (int *)malloc(sizeof(int)*ndump); step = (double *)malloc(sizeof(double)*ndump);
 	      for (d=0;d<ndump;d++)
 		{
 		  sdhdf_obsParamsStruct *op = &(inFile->beam[b].bandData[i].astro_obsHeader[d]);
@@ -485,41 +615,77 @@ int main(int argc,char *argv[])
 		  off_ew[d] = dra*cos(dec0*M_PI/180.0)*60.0;
 		  off_ns[d] = (op->decDeg - dec0)*60.0;
 		  if (use && !(fstat[d]==2 || fstat[d]==3)) continue;
-		  if (off_ew[d] < minA) minA = off_ew[d]; if (off_ew[d] > maxA) maxA = off_ew[d];
-		  if (off_ns[d] < minB) minB = off_ns[d]; if (off_ns[d] > maxB) maxB = off_ns[d];
+		  idx[nIdx++] = d;
 		}
-	      rangeEW = maxA-minA; rangeNS = maxB-minB;
-	      s->ns = (rangeNS > rangeEW);
-	      for (d=0;d<ndump;d++)
-		{
-		  if (use && !(fstat[d]==2 || fstat[d]==3)) continue;
-		  xs[n] = (s->ns) ? off_ns[d] : off_ew[d];
-		  crossSum += (s->ns) ? off_ew[d] : off_ns[d];
-		  elSum += inFile->beam[b].bandData[i].astro_obsHeader[d].el;
-		  n++;
-		}
-	      strcpy(s->fname,fname[j]);
-	      strcpy(s->source,inFile->beamHeader[b].source);
-	      strcpy(s->band,bh->label);
-	      s->freq = fc; s->npts = n;
-	      s->cross = (n > 0) ? crossSum/n : 0; s->el = (n > 0) ? elSum/n : 0;
-	      for (p=0;p<2;p++)
-		{
-		  double lambda = SPEED_LIGHT/(fc*1e6),fwhm0 = 1.2*lambda/diameter*180.0/M_PI*60.0;
-		  int m=0;
-		  for (d=0;d<ndump;d++)
-		    {
-		      if (use && !(fstat[d]==2 || fstat[d]==3)) continue;
-		      ys[m++] = lev[p][d]*kPerCount[p];
-		    }
-		  s->ok[p] = (n > 10) && fitScan(xs,ys,n,fwhm0,s->par[p],s->err[p],&s->rms[p]);
-		  out2(stdout,fout,"%s %s %.3f %s %s %.3f %.3f %.3f %.3f %.4g %.2g %.5g %.3g %.3g %s %d %.2f %.1f%s\n",
-		       fname[j],bh->label,fc,(s->ns) ? "NS" : "EW",(p==0) ? "AA" : "BB",
-		       s->par[p][2],s->err[p][2],s->par[p][1],s->err[p][1],s->par[p][0],s->err[p][0],
-		       s->par[p][3],s->par[p][4],s->rms[p],(s->haveCal) ? "K" : "counts",n,s->cross,s->el,
-		       (s->ok[p]) ? "" : "  # FIT FAILED");
-		}
-	      nScan++;
+	      // Split the usable dumps into scans: a new scan starts where the position jumps by more
+	      // than 3 times the median step between dumps (e.g. an RPFITS file with an RA and a Dec scan)
+	      for (k=1;k<nIdx;k++) step[k-1] = hypot(off_ew[idx[k]]-off_ew[idx[k-1]],off_ns[idx[k]]-off_ns[idx[k-1]]);
+	      {
+		double medStep = (nIdx > 1) ? medianD(step,nIdx-1) : 0;
+		// (medianD sorts in place: recompute the steps in order)
+		for (k=1;k<nIdx;k++) step[k-1] = hypot(off_ew[idx[k]]-off_ew[idx[k-1]],off_ns[idx[k]]-off_ns[idx[k-1]]);
+		int maxLen = 0,nSkip = 0;
+		// Longest scan: shorter pieces (less than half of it, e.g. the slew onto the first
+		// scan in a file without FSTAT) are not scans and are skipped
+		for (seg0=0;seg0<nIdx;)
+		  {
+		    int seg1 = seg0+1;
+		    while (seg1 < nIdx && !(medStep > 0 && step[seg1-1] > 3*medStep)) seg1++;
+		    if (seg1-seg0 > maxLen) maxLen = seg1-seg0;
+		    seg0 = seg1;
+		  }
+		for (seg0=0;seg0<nIdx;)
+		  {
+		    int seg1 = seg0+1;
+		    double rangeEW,rangeNS,minA=1e30,maxA=-1e30,minB=1e30,maxB=-1e30,crossSum=0,elSum=0,mjdSum=0;
+		    while (seg1 < nIdx && !(medStep > 0 && step[seg1-1] > 3*medStep)) seg1++;
+		    if (2*(seg1-seg0) < maxLen) {nSkip += seg1-seg0; seg0 = seg1; continue;}
+		    if (nScan == MAX_SCANS) {printf("ERROR: more than %d scans\n",MAX_SCANS); exit(1);}
+		    s = &scan[nScan];
+		    for (k=seg0;k<seg1;k++)
+		      {
+			d = idx[k];
+			if (off_ew[d] < minA) minA = off_ew[d]; if (off_ew[d] > maxA) maxA = off_ew[d];
+			if (off_ns[d] < minB) minB = off_ns[d]; if (off_ns[d] > maxB) maxB = off_ns[d];
+		      }
+		    rangeEW = maxA-minA; rangeNS = maxB-minB;
+		    s->ns = (rangeNS > rangeEW);
+		    n = 0;
+		    for (k=seg0;k<seg1;k++)
+		      {
+			d = idx[k];
+			xs[n] = (s->ns) ? off_ns[d] : off_ew[d];
+			crossSum += (s->ns) ? off_ew[d] : off_ns[d];
+			elSum += inFile->beam[b].bandData[i].astro_obsHeader[d].el;
+			// (SDHDF 4.0 splits the MJD into MJD + FRACTIONAL_MJD; earlier versions have 0 there)
+			mjdSum += inFile->beam[b].bandData[i].astro_obsHeader[d].mjd + inFile->beam[b].bandData[i].astro_obsHeader[d].fractional_mjd;
+			n++;
+		      }
+		    strcpy(s->fname,fname[j]);
+		    strcpy(s->source,inFile->beamHeader[b].source);
+		    strcpy(s->band,bh->label);
+		    strcpy(s->rcvr,inFile->primary[0].rcvr);
+		    s->haveCal = haveCal;
+		    s->freq = fc; s->npts = n;
+		    s->cross = (n > 0) ? crossSum/n : 0; s->el = (n > 0) ? elSum/n : 0; s->mjd = (n > 0) ? mjdSum/n : 0;
+		    for (p=0;p<2;p++)
+		      {
+			double lambda = SPEED_LIGHT/(fc*1e6),fwhm0 = 1.2*lambda/diameter*180.0/M_PI*60.0;
+			int m=0;
+			for (k=seg0;k<seg1;k++) ys[m++] = lev[p][idx[k]]*kPerCount[p];
+			s->ok[p] = (n > 10) && fitScan(xs,ys,n,fwhm0,s->par[p],s->err[p],&s->rms[p]);
+			out2(stdout,fout,"%s %s %.3f %s %s %.3f %.3f %.3f %.3f %.4g %.2g %.5g %.3g %.3g %s %d %.2f %.1f%s\n",
+			     fname[j],bh->label,fc,(s->ns) ? "NS" : "EW",(p==0) ? "AA" : "BB",
+			     s->par[p][2],s->err[p][2],s->par[p][1],s->err[p][1],s->par[p][0],s->err[p][0],
+			     s->par[p][3],s->par[p][4],s->rms[p],(s->haveCal) ? "K" : "counts",n,s->cross,s->el,
+			     (s->ok[p]) ? "" : "  # FIT FAILED");
+		      }
+		    nScan++;
+		    seg0 = seg1;
+		  }
+		if (nSkip > 0) printf("NOTE: %s %s: %d dumps outside the scans (e.g. slewing) not used\n",fname[j],bh->label,nSkip);
+	      }
+	      free(idx); free(step);
 	      free(lev[0]); free(lev[1]); free(fstat); free(off_ew); free(off_ns); free(xs); free(ys);
 	    }
 	}
@@ -533,40 +699,90 @@ int main(int argc,char *argv[])
   out2(stdout,fout,"# freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(\") dDec(\") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy) EW_file NS_file\n");
   for (i=0;i<nScan;i++)
     {
+      int sameFile = 0;
       if (scan[i].ns) continue;
+      // EW and NS scans of one file (e.g. RPFITS) are paired with each other only
+      for (j=0;j<nScan;j++)
+	if (scan[j].ns && fabs(scan[j].freq-scan[i].freq) <= 1.0 && strcmp(scan[j].fname,scan[i].fname)==0) sameFile = 1;
       for (j=0;j<nScan;j++)
 	{
-	  double lambda,S,omega;
+	  double lambda,S,omega,kF=1,disk=0,sTot=-1,gain[2]={0,0},etaMB[2]={0,0};
 	  if (!scan[j].ns || fabs(scan[j].freq-scan[i].freq) > 1.0) continue;
+	  if (sameFile && strcmp(scan[j].fname,scan[i].fname)!=0) continue;
 	  lambda = SPEED_LIGHT/(scan[i].freq*1e6);
-	  S = (fluxSet > 0) ? fluxSet : sdhdf_calibratorFluxDensity(scan[i].source,scan[i].freq);
+	  if (fluxSet > 0)
+	    S = fluxSet;
+	  else if ((sTot = planetFlux(scan[i].source,scan[i].freq,0.5*(scan[i].mjd+scan[j].mjd),tbSet,&disk,&kF)) > 0)
+	    {
+	      S = sTot*kF; // point-source equivalent
+	      out2(stdout,fout,"# %s: disk %.1f\" S_total %.4g Jy K %.4f -> S %.4g Jy (point-source equivalent)\n",
+		   scan[i].source,disk,sTot,kF,S);
+	    }
+	  else
+	    S = sdhdf_calibratorFluxDensity(scan[i].source,scan[i].freq);
 	  for (p=0;p<2;p++)
 	    {
-	      double *ew = scan[i].par[p],*ns = scan[j].par[p],tEW,tNS,tPeak,tsys,gain,etaA,etaMB,area;
+	      double *ew = scan[i].par[p],*ns = scan[j].par[p],tEW,tNS,tPeak,tsys,etaA,area,bEW,bNS,dk2;
 	      if (!scan[i].ok[p] || !scan[j].ok[p]) continue;
 	      // Peak corrected for how far each scan passed from the fitted beam centre
 	      tEW = ew[0]*exp(4*M_LN2*pow((scan[i].cross - ns[1])/ns[2],2));
 	      tNS = ns[0]*exp(4*M_LN2*pow((scan[j].cross - ew[1])/ew[2],2));
+	      // Both scans measure the same peak, so a valid correction brings them closer together. If
+	      // it moves them clearly apart (by more than 5%), the fitted centres are not reliable (e.g.
+	      // positions lagging along the scan): use the uncorrected mean, as pyspot does
+	      if (fmax(tEW,tNS)/fmin(tEW,tNS) > 1.05*fmax(ew[0],ns[0])/fmin(ew[0],ns[0]))
+		{
+		  out2(stdout,fout,"# %.3f %s: the cross-scan offset correction (%.4g, %.4g K) makes the EW and NS peaks disagree "
+		       "more than uncorrected (%.4g, %.4g K): not applied\n",scan[i].freq,(p==0) ? "AA" : "BB",tEW,tNS,ew[0],ns[0]);
+		  tEW = ew[0]; tNS = ns[0];
+		}
 	      tPeak = 0.5*(tEW+tNS);
 	      tsys  = 0.5*(ew[3]+ns[3]);
-	      omega = 1.133*(ew[2]/60.0*M_PI/180.0)*(ns[2]/60.0*M_PI/180.0);
+	      // Beam FWHMs, deconvolved for a planet's disk (FWHM_obs^2 = FWHM^2 + ln2/2 disk^2)
+	      dk2 = 0.5*M_LN2*pow(disk/60.0,2);
+	      bEW = (ew[2]*ew[2] > dk2) ? sqrt(ew[2]*ew[2]-dk2) : ew[2];
+	      bNS = (ns[2]*ns[2] > dk2) ? sqrt(ns[2]*ns[2]-dk2) : ns[2];
+	      omega = 1.133*(bEW/60.0*M_PI/180.0)*(bNS/60.0*M_PI/180.0);
 	      out2(stdout,fout,"%.3f %s %.3f %.3f %.3f %.1f %.1f %.4g %.4g",scan[i].freq,(p==0) ? "AA" : "BB",ew[2],ns[2],
 		   0.5*(ew[2]+ns[2])/(lambda/diameter*180.0/M_PI*60.0),ew[1]*60.0,ns[1]*60.0,tPeak,tsys);
 	      if (S > 0 && scan[i].haveCal && scan[j].haveCal)
 		{
 		  // Temperatures are on the total-intensity scale (see the noise source above)
 		  area  = M_PI*diameter*diameter/4.0;
-		  gain  = tPeak/S;
-		  etaA  = 2*BOLTZMANN*gain/(1e-26*area);
-		  etaMB = etaA*area*omega/(lambda*lambda);
-		  out2(stdout,fout," %.4g %.4f %.4f %.4f %.2f",S,gain,etaA,etaMB,tsys/gain);
+		  gain[p] = tPeak/S;
+		  etaA  = 2*BOLTZMANN*gain[p]/(1e-26*area);
+		  etaMB[p] = etaA*area*omega/(lambda*lambda);
+		  out2(stdout,fout," %.4g %.4f %.4f %.4f %.2f",S,gain[p],etaA,etaMB[p],tsys/gain[p]);
 		}
 	      else
 		out2(stdout,fout," - - - - -");
 	      out2(stdout,fout," %s %s\n",scan[i].fname,scan[j].fname);
 	    }
+	  if (gain[0] > 0 && gain[1] > 0)
+	    {
+	      char epoch[64];
+	      int iy,im,id,ih,imin,isec;
+	      double fd,mjd = 0.5*(scan[i].mjd+scan[j].mjd);
+	      long jdn = (long)floor(mjd)+2400001;
+	      // MJD -> calendar date (Fliegel & Van Flandern)
+	      long l = jdn+68569,nn = 4*l/146097,ii,jj;
+	      l = l-(146097*nn+3)/4; ii = 4000*(l+1)/1461001; l = l-1461*ii/4+31; jj = 80*l/2447;
+	      id = (int)(l-2447*jj/80); l = jj/11; im = (int)(jj+2-12*l); iy = (int)(100*(nn-49)+ii+l);
+	      fd = mjd-floor(mjd); isec = (int)floor(fd*86400.0+0.5);
+	      ih = isec/3600; imin = (isec%3600)/60; isec %= 60;
+	      sprintf(epoch,"%04d-%02d-%02dT%02d:%02d:%02d",iy,im,id,ih,imin,isec);
+	      if (fcsv)
+		fprintf(fcsv,"%s,%s,%.3f,%s,%.5f,%.5f,%.5f\n",epoch,scan[i].source,scan[i].freq,scan[i].rcvr,
+			1/gain[0],1/gain[1],0.5*(1/gain[0]+1/gain[1]));
+	      if (fcsvTmb && etaMB[0] > 0 && etaMB[1] > 0)
+		fprintf(fcsvTmb,"%s,%s,%.3f,%s,%.5f,%.5f,%.5f\n",epoch,scan[i].source,scan[i].freq,scan[i].rcvr,
+			1/etaMB[0],1/etaMB[1],0.5*(1/etaMB[0]+1/etaMB[1]));
+	    }
 	}
     }
   if (fout) fclose(fout);
+  if (fcsv) fclose(fcsv);
+  if (fcsvTmb) fclose(fcsvTmb);
+
   free(scan); free(tcal); free(inFile);
 }

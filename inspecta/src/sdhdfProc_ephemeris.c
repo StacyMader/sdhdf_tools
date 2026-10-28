@@ -371,3 +371,22 @@ void sdhdf_ITRF_to_GRS80(double x,double y,double z,double *long_grs80,double *l
 
     //    printf("grs80 = %g %g %g\n",*height_grs80,*lat_grs80,*long_grs80);
 }
+
+// Geocentric distance (km) of a solar system body at an MJD (UTC; the TT-UTC difference is
+// negligible for a distance) from the DE436 ephemeris in $SDHDF_RUNTIME/ephemeris. body is a
+// JPL/calceph target number (e.g. 5 = Jupiter barycentre, 6 = Saturn). Returns -1 on failure
+double sdhdf_planetDistanceKm(double mjd,int body)
+{
+  char fname[1024];
+  t_calcephbin *eph;
+  double jd = mjd+2400000.5,pv[6];
+  int ok;
+
+  if (getenv("SDHDF_RUNTIME")==0) {printf("ERROR: SDHDF_RUNTIME is not set\n"); return -1;}
+  sprintf(fname,"%s/ephemeris/DE436.1950.2050",getenv("SDHDF_RUNTIME"));
+  if (!(eph = calceph_open(fname))) {printf("ERROR: unable to open ephemeris %s\n",fname); return -1;}
+  ok = calceph_compute_unit(eph,(double)((int)jd),jd-(int)jd,body,3,CALCEPH_UNIT_KM|CALCEPH_UNIT_SEC,pv);
+  calceph_close(eph);
+  if (!ok) return -1;
+  return sqrt(pv[0]*pv[0]+pv[1]*pv[1]+pv[2]*pv[2]);
+}

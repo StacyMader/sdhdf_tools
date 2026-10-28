@@ -172,12 +172,13 @@ static CalRow *loadCsv(const char *path, int *nRows)
  * fills *outIdx if found, 0 if this receiver has no row in the CSV at all -
  * caller treats that as fatal (fails safe: no output rather than a wrong-
  * receiver factor silently applied). */
-static int findMatch(CalRow *rows, int n, double targetDays, const char *targetRcvr, int *outIdx)
+static int findMatch(CalRow *rows, int n, double targetDays, const char *targetRcvr, double fc, int *outIdx)
 {
   int i, best = -1;
   double bestGap = 0.0;
   for (i = 0; i < n; i++) {
     if (strcmp(rows[i].rcvr, targetRcvr) != 0) continue;
+    if (fc > 0 && fabs(rows[i].freqMhz - fc) > FREQ_SANITY_TOL_MHZ) continue;
     double gap = fabs(rows[i].days - targetDays);
     if (best < 0 || gap < bestGap) { best = i; bestGap = gap; }
   }
@@ -207,7 +208,9 @@ int main(int argc, char **argv)
   double targetDays;
   char targetRcvr[32];
   int matchIdx;
-  double factorA, factorB, csvFreqMhz;
+  double factorA, factorB;
+  char unitOut[64] = "Jy";
+  char bandFactors[MAX_ARGLEN] = "";
   char args[MAX_ARGLEN] = "";
 
   sdhdf_storeArguments(args, MAX_ARGLEN, argc, argv);
@@ -215,6 +218,8 @@ int main(int argc, char **argv)
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "-maxGapDays") == 0) {
       maxGapDays = atof(argv[++i]);
+    } else if (strcmp(argv[i], "-unit") == 0 && i + 1 < argc) {
+      strncpy(unitOut, argv[++i], sizeof(unitOut) - 1);
     } else if (nPos == 0) {
       strncpy(csvPath, argv[i], sizeof(csvPath) - 1); nPos++;
     } else if (nPos == 1) {
@@ -225,12 +230,14 @@ int main(int argc, char **argv)
   }
   if (nPos != 3) {
     fprintf(stderr, "sdhdf_fluxScale %s\n", VNUM);
-    fprintf(stderr, "Usage: %s <cal_factors.csv> <in.hdf> <out.hdf | outdir/> [-maxGapDays N]\n", argv[0]);
-    fprintf(stderr, "  Scales pol1 by factor_A_jy_per_k, pol2 by factor_B_jy_per_k, matched\n"
-                     "  by this file's own receiver (exact) and nearest epoch (default warn\n"
-                     "  if >%.0f days away). If the 3rd argument is a directory, the output\n"
-                     "  filename is auto-generated as <rcvr>_<yymmdd>_<hhmmss>.hdf inside it.\n",
-                     DEFAULT_MAX_GAP_DAYS);
+    fprintf(stderr, "Usage: %s <cal_factors.csv> <in.hdf> <out.hdf | outdir/> [-maxGapDays N] [-unit U]\n", argv[0]);
+    fprintf(stderr, "  Scales pol1 by factor_A_jy_per_k, pol2 by factor_B_jy_per_k. Each band uses the\n"
+                     "  row with this file's own receiver (exact), a frequency within %.0f MHz of the\n"
+                     "  band centre, and the nearest epoch (default warn if >%.0f days away); bands\n"
+                     "  with no such row are copied unscaled. Scaled bands get UNIT U (default Jy; e.g.\n"
+                     "  K with sdhdf_beamFit -csvTmb factors for T_MB). If the 3rd argument is a\n"
+                     "  directory, the output filename is <rcvr>_<yymmdd>_<hhmmss>.hdf inside it.\n",
+                     FREQ_SANITY_TOL_MHZ, DEFAULT_MAX_GAP_DAYS);
     return 1;
   }
 
@@ -239,7 +246,6 @@ int main(int argc, char **argv)
     fprintf(stderr, "ERROR: no usable rows (both factor_A and factor_B present) in %s\n", csvPath);
     return 1;
   }
-  csvFreqMhz = rows[0].freqMhz;
 
   if (!(inFile = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct)))) { fprintf(stderr, "ERROR: malloc inFile\n"); return 1; }
   if (!(outFile = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct)))) { fprintf(stderr, "ERROR: malloc outFile\n"); return 1; }
@@ -261,20 +267,10 @@ int main(int argc, char **argv)
   targetDays = daysSinceEpoch(y, mo, d, hh, mi, ss);
   normalizeRcvr(targetRcvr, sizeof(targetRcvr), inFile->primary[0].rcvr);
 
-  if (!findMatch(rows, nRows, targetDays, targetRcvr, &matchIdx)) {
+  if (!findMatch(rows, nRows, targetDays, targetRcvr, -1, &matchIdx)) {
     fprintf(stderr, "ERROR: no CSV row for receiver '%s' (file rcvr='%s') - refusing to apply a "
                      "different receiver's factor. No output written.\n", targetRcvr, inFile->primary[0].rcvr);
     return 1;
-  }
-  factorA = rows[matchIdx].factorA;
-  factorB = rows[matchIdx].factorB;
-  {
-    double gap = fabs(rows[matchIdx].days - targetDays);
-    printf("%s: matched receiver='%s' epoch gap=%.1f days, factor_A=%.4f factor_B=%.4f Jy/K\n",
-           inPath, targetRcvr, gap, factorA, factorB);
-    if (gap > maxGapDays)
-      printf("  WARNING: matched epoch is %.1f days away (> %.0f) - nearest calibrator scan "
-             "for this receiver may be stale for this file\n", gap, maxGapDays);
   }
 
   primaryHeader    = (sdhdf_primaryHeaderStruct *)malloc(sizeof(sdhdf_primaryHeaderStruct));
@@ -312,12 +308,27 @@ int main(int argc, char **argv)
     double *freqAxis;
     int p, k, dd;
 
-    int bandMatchesFreq = fabs(inFile->beam[b].bandHeader[i].fc - csvFreqMhz) <= FREQ_SANITY_TOL_MHZ;
+    int bandMatchesFreq = findMatch(rows, nRows, targetDays, targetRcvr, inFile->beam[b].bandHeader[i].fc, &matchIdx);
     if (!bandMatchesFreq)
-      printf("  WARNING: band %s fc=%.3f MHz vs CSV freq_mhz=%.3f MHz (>%.0f MHz apart) - "
-             "wrong CSV for this band, copying through UNSCALED rather than applying a "
-             "different frequency's factor\n", inFile->beam[b].bandHeader[i].label,
-             inFile->beam[b].bandHeader[i].fc, csvFreqMhz, FREQ_SANITY_TOL_MHZ);
+      printf("  WARNING: band %s fc=%.3f MHz: no CSV row for receiver '%s' within %.0f MHz - "
+             "copying through UNSCALED rather than applying a different frequency's factor\n",
+             inFile->beam[b].bandHeader[i].label, inFile->beam[b].bandHeader[i].fc, targetRcvr, FREQ_SANITY_TOL_MHZ);
+    else {
+      double gap = fabs(rows[matchIdx].days - targetDays);
+      factorA = rows[matchIdx].factorA;
+      factorB = rows[matchIdx].factorB;
+      snprintf(bandFactors + strlen(bandFactors), sizeof(bandFactors) - strlen(bandFactors), " %s=%.4f/%.4f",
+               inFile->beam[b].bandHeader[i].label, factorA, factorB);
+      printf("%s %s: matched receiver='%s' freq=%.3f MHz epoch gap=%.1f days, factor_A=%.4f factor_B=%.4f\n",
+             inPath, inFile->beam[b].bandHeader[i].label, targetRcvr, rows[matchIdx].freqMhz, gap, factorA, factorB);
+      if (gap > maxGapDays)
+        printf("  WARNING: matched epoch is %.1f days away (> %.0f) - nearest calibrator scan "
+               "for this receiver may be stale for this file\n", gap, maxGapDays);
+    }
+    /* Keep the input's attributes; a scaled band is in the new unit */
+    sdhdf_loadDataFreqAttributes(inFile, b, i, dataAttributes, &nDataAttributes, freqAttributes, &nFreqAttributes);
+    if (bandMatchesFreq)
+      sdhdf_setAttributeString(dataAttributes, &nDataAttributes, (char *)"UNIT", unitOut);
 
     sdhdf_loadBandData(inFile, b, i, 1);
 
@@ -381,8 +392,8 @@ int main(int argc, char **argv)
   {
     char argsWithMatch[MAX_ARGLEN];
     snprintf(argsWithMatch, sizeof(argsWithMatch),
-             "%s [matched receiver=%s factor_A=%.4f factor_B=%.4f]",
-             args, targetRcvr, factorA, factorB);
+             "%s [matched receiver=%s factors A/B (%s):%s]",
+             args, targetRcvr, unitOut, strlen(bandFactors) ? bandFactors : " none");
     sdhdf_addHistory(inFile->history, inFile->nHistory, "sdhdf_fluxScale",
                       "INSPECTA software for pyspot Jy/K flux scaling", argsWithMatch);
   }
