@@ -30,6 +30,27 @@ For anything beyond the defaults, pass a YAML config with `-c`:
 Config files are partial: set only what you want to change, everything else
 keeps its default/auto-detected value.
 
+## Map frames
+
+`wcs.coord_sys` sets the frame each dump's J2000 RA/Dec is converted into
+before gridding:
+
+- `EQUATORIAL` (default): RA/Dec.
+- `GALACTIC`: Galactic l/b (computed from RA/Dec with astropy).
+- `AZ-EL`: (cross-elevation, elevation) offsets from a fixed J2000 position,
+  rotated by each dump's parallactic angle (the `atnf-parkes-beammodel`
+  convention). Set `wcs.offset_centre: ["HH:MM:SS", "DD:MM:SS"]` (or degrees);
+  by default it is the median position of the data. The map is centred on
+  (0, 0).
+
+`ECLIPTIC`, `ZPA-EL` and `FEED-PLANE` are refused: nothing converts positions
+into them. RPFITS data are gridded after `rpfits2sdhdf` and
+`sdhdf_referenced`.
+
+`output.bunit` defaults to the data's UNIT attribute (K -> `K`, Jy ->
+`Jy/beam`). `spectral.rest_freq_mhz` defaults to HI; a warning is printed when
+that is far from the data.
+
 ## Documentation
 
 - `docs/howto_pipeline.md` -- **start here**: the full raw-data-to-cube

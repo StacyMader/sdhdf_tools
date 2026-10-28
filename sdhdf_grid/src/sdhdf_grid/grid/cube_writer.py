@@ -82,7 +82,7 @@ class SpectralConfig:
 @dataclass
 class OutputConfig:
     path: str = "cube.fits"
-    bunit: str = "Jy/beam"
+    bunit: str | None = None  # None -> from the data's UNIT attribute (cli/grid.py)
     bscale: float = 1.0
 
 
@@ -133,7 +133,7 @@ def write_cube(
     w3.wcs.set()
 
     header = w3.to_header()
-    header["BUNIT"] = output_cfg.bunit
+    header["BUNIT"] = output_cfg.bunit or "Jy/beam"
     header["BSCALE"] = output_cfg.bscale
     header["RESTFRQ"] = spectral_cfg.rest_freq_mhz * 1e6
     header["RESTFREQ"] = spectral_cfg.rest_freq_mhz * 1e6  # legacy spelling -- see module docstring

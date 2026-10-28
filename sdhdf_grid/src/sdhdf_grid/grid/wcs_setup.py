@@ -44,6 +44,10 @@ class WCSConfig:
     projection: str = "SIN"  # gProjection
     pv: list[float] = field(default_factory=list)  # gPV
     coord_sys: str = "EQUATORIAL"  # gCoordSys
+    # AZ-EL only: the fixed J2000 position the (cross-elevation, elevation)
+    # offsets are measured from, [RA, Dec] in degrees or sexagesimal strings.
+    # None -> the median position of the data (see cli/grid.py)
+    offset_centre: list | None = None
     ref_point: bool = False  # gRefPoint
     reference_lng: float = 0.0  # gRefLng
     reference_lat: float = -90.0  # gRefLat

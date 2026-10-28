@@ -20,7 +20,9 @@ import math
 import sys
 from pathlib import Path
 
+import astropy.units as u
 import numpy as np
+from astropy.coordinates import Angle
 
 from sdhdf_grid.cli.preflight import (
     PreflightError,
@@ -34,7 +36,7 @@ from sdhdf_grid.config.schema import load_config
 from sdhdf_grid.grid.cube_writer import write_counts, write_cube
 from sdhdf_grid.grid.gridder import Gridder
 from sdhdf_grid.grid.wcs_setup import build_wcs
-from sdhdf_grid.io.records import iter_records
+from sdhdf_grid.io.records import SUPPORTED_COORD_SYS, iter_records, read_positions, read_unit
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -108,6 +110,25 @@ def provenance_history(cfg, band: str, infiles: list[str]) -> list[str]:
     return lines
 
 
+def _offset_centre(value, infiles, beams, bands) -> tuple[float, float]:
+    """AZ-EL offset centre (J2000 RA, Dec in deg): from the config, as degrees
+    or sexagesimal strings, or else the median position of all the dumps."""
+    if value is not None:
+        ra, dec = value
+        if isinstance(ra, str) and ":" in ra:
+            return Angle(ra, unit=u.hourangle).degree, Angle(dec, unit=u.deg).degree
+        return float(ra), float(dec)
+    ra, dec = [], []
+    for infile in infiles:
+        r, d = read_positions(infile, beams=beams, bands=bands)
+        ra.append(r)
+        dec.append(d)
+    ra, dec = np.concatenate(ra), np.concatenate(dec)
+    # median RA relative to the first dump, so a field through RA 0 is handled
+    ra0 = (ra[0] + float(np.median((ra - ra[0] + 180.0) % 360.0 - 180.0))) % 360.0
+    return ra0, float(np.median(dec))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
 
@@ -140,6 +161,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.chan_chunk_size:
         chunk_size = args.chan_chunk_size
 
+    # Map frame. Dump positions are J2000 RA/Dec; iter_records converts them.
+    coord_sys = cfg.wcs.coord_sys.upper()
+    if coord_sys not in SUPPORTED_COORD_SYS:
+        print(f"ERROR: coord_sys {coord_sys!r} is not supported for gridding "
+              f"(supported: {', '.join(SUPPORTED_COORD_SYS)})", file=sys.stderr)
+        return 1
+    offset_centre = None
+    if coord_sys == "AZ-EL":
+        offset_centre = _offset_centre(cfg.wcs.offset_centre, args.infiles, beams, bands)
+        print(f"AZ-EL offsets from J2000 RA {offset_centre[0]:.5f} Dec {offset_centre[1]:.5f} deg")
+        if not cfg.wcs.ref_point:
+            # the offset centre is the map's reference point
+            cfg.wcs.ref_point = True
+            cfg.wcs.reference_lng, cfg.wcs.reference_lat = 0.0, 0.0
+    frame = {"coord_sys": coord_sys, "offset_centre": offset_centre}
+
     # Pass 1: positions only, to size the WCS before any data is gridded.
     # `resolve_single_band` above already guarantees one band, so every
     # record shares one frequency axis -- take it from the first one seen.
@@ -152,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     dec_list: list[float] = []
     frequency_mhz = None
     for infile in args.infiles:
-        for record in iter_records(infile, beams=beams, bands=bands):
+        for record in iter_records(infile, beams=beams, bands=bands, **frame):
             ra_list.append(record.ra_deg)
             dec_list.append(record.dec_deg)
             if frequency_mhz is None:
@@ -169,6 +206,19 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+
+    # Brightness unit: from the data unless the config sets one. Single-dish
+    # flux densities gridded into a map are per beam
+    if cfg.output.bunit is None:
+        unit = read_unit(args.infiles[0], band, beams)
+        cfg.output.bunit = {"K": "K", "JY": "Jy/beam"}.get((unit or "").upper(), unit) or "Jy/beam"
+        print(f"BUNIT {cfg.output.bunit} (data UNIT: {unit})")
+    # The rest frequency defaults to HI: say so if that can't be the line
+    fmid = 0.5 * (float(frequency_mhz[0]) + float(frequency_mhz[-1]))
+    if abs(fmid / cfg.spectral.rest_freq_mhz - 1.0) > 0.05:
+        print(f"WARNING: rest frequency {cfg.spectral.rest_freq_mhz} MHz is far from the data ({fmid:.1f} MHz): "
+              "set spectral.rest_freq_mhz (RESTFRQ, and the velocity axis if axis_type is VRAD/VOPT)",
+              file=sys.stderr)
 
     wcs, naxis1, naxis2 = build_wcs(cfg.wcs, np.array(ra_list), np.array(dec_list))
     print(f"Grid size: {naxis1} x {naxis2}")
@@ -206,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         gridder = Gridder(cfg.grid, wcs, naxis1, naxis2)
         for infile in args.infiles:
             gridder.add_records(
-                iter_records(infile, beams=beams, bands=bands, chan_start=chan0, chan_end=chan1)
+                iter_records(infile, beams=beams, bands=bands, chan_start=chan0, chan_end=chan1, **frame)
             )
         cube[chan0:chan1] = gridder.form_cube()
         if counts is None:

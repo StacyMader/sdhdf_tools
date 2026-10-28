@@ -19,7 +19,10 @@
 wcs:
   projection: SIN               # gProjection (any WCSLIB code; NCP is translated to SIN+PV)
   pv: []                        # gPV (PV2_m projection parameters)
-  coord_sys: EQUATORIAL         # gCoordSys: EQUATORIAL | ECLIPTIC | GALACTIC | AZ-EL | ZPA-EL | FEED-PLANE
+  coord_sys: EQUATORIAL         # EQUATORIAL | GALACTIC | AZ-EL (positions converted from J2000 RA/Dec).
+                                # ECLIPTIC, ZPA-EL, FEED-PLANE: CTYPEs only, gridding refuses them
+  offset_centre: null           # AZ-EL only: [RA, Dec] J2000 (deg or "HH:MM:SS", "DD:MM:SS") the
+                                # (cross-el, el) offsets are from; null = median of the data
   ref_point: false              # gRefPoint: use reference_lng/lat as CRVAL
   reference_lng: 0.0
   reference_lat: -90.0
@@ -69,7 +72,7 @@ spectral:
 
 output:
   path: cube.fits
-  bunit: Jy/beam
+  bunit: null                   # null = from the data UNIT attribute (K -> K, Jy -> Jy/beam)
   bscale: 1.0
 
 selection:
