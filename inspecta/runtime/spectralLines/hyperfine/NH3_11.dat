@@ -1,0 +1,22 @@
+# NH3(1,1) hyperfine components, as in pyspeckit (ammonia_constants; Rydbeck et al. 1977, Kukolich 1967)
+# Used by sdhdf_lineFit -hfs. Line 1: rest frequency (MHz). Then: velocity offset (km/s, +ve = lower
+# frequency) and relative optical depth (normalised to sum to 1)
+23694.495500
+  19.85130 0.037037
+  19.31590 0.074074
+   7.88669 0.046296
+   7.46967 0.083333
+   7.35132 0.009259
+   0.46041 0.018518
+   0.32204 0.009259
+  -0.07517 0.009259
+  -0.21300 0.046296
+   0.31103 0.016666
+   0.19227 0.150000
+  -0.13238 0.233333
+  -0.25092 0.016666
+  -7.23349 0.046296
+  -7.37280 0.009259
+  -7.81526 0.083333
+ -19.41170 0.037037
+ -19.55000 0.074074

@@ -29,7 +29,8 @@ bin_PROGRAMS = sdhdf_describe \
   sdhdf_convertTo \
   sdhdf_convertToPSRFITS \
   sdhdf_convertFromPsr \
-  sdhdf_listLines
+  sdhdf_listLines \
+  sdhdf_lineFit
 
 COMMON_SRCS = sdhdfProc_maths.c \
   sdhdfProc_fileManipulation.c \
@@ -121,6 +122,9 @@ sdhdf_plotPulsarSearch_SOURCES = sdhdf_plotPulsarSearch.c \
   $(COMMON_SRCS)
 
 sdhdf_tsys_SOURCES = sdhdf_tsys.c \
+  $(COMMON_SRCS)
+
+sdhdf_lineFit_SOURCES = sdhdf_lineFit.c \
   $(COMMON_SRCS)
 
 sdhdf_listLines_SOURCES = sdhdf_listLines.c \
