@@ -767,7 +767,11 @@ void sdhdf_loadTcal(sdhdf_fluxCalibration *fluxCal,int *nFluxCal,char *observato
   strcpy(runtimeDir,getenv("SDHDF_RUNTIME"));
   sprintf(fname,"%s/observatory/%s/calibration/%s/%s",runtimeDir,observatory,rcvr,tcalFile);
   printf("Opening: %s\n",fname);
-  fin = fopen(fname,"r");
+  if (!(fin = fopen(fname,"r")))
+    {
+      printf("WARNING: unable to open noise source temperature file %s\n",fname);
+      return;
+    }
   while (!feof(fin))
     {
       if (fscanf(fin,"%lf %f %f",&(fluxCal[*nFluxCal].freq),&(fluxCal[*nFluxCal].scalAA),&(fluxCal[*nFluxCal].scalBB))==3)

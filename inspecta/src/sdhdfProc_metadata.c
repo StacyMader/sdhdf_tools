@@ -1068,16 +1068,16 @@ void sdhdf_loadObsHeader(sdhdf_fileStruct *inFile,int type)
 		    {
 		      for (l=0;l<inFile->beam[i].bandData[j].nAstro_obsHeader;l++)
 			{
-			  inFile->beam[i].bandData[j].astro_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].astro_obsHeader->raStr)*360;
-			  inFile->beam[i].bandData[j].astro_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].astro_obsHeader->decStr)*360;
+			  inFile->beam[i].bandData[j].astro_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].astro_obsHeader[l].raStr)*360;
+			  inFile->beam[i].bandData[j].astro_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].astro_obsHeader[l].decStr)*360;
 			}
 		    }
 		  else if (type==2)
 		    {
 		      for (l=0;l<inFile->beam[i].bandData[j].nCal_obsHeader;l++)
 			{
-			  inFile->beam[i].bandData[j].cal_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].cal_obsHeader->raStr)*360;
-			  inFile->beam[i].bandData[j].cal_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].cal_obsHeader->decStr)*360;
+			  inFile->beam[i].bandData[j].cal_obsHeader[l].raDeg = hms_turn(inFile->beam[i].bandData[j].cal_obsHeader[l].raStr)*360;
+			  inFile->beam[i].bandData[j].cal_obsHeader[l].decDeg = dms_turn(inFile->beam[i].bandData[j].cal_obsHeader[l].decStr)*360;
 			}
 
 		    }
