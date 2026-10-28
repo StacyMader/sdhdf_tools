@@ -1,0 +1,7 @@
+# HI-line gridding: identical to the defaults except the spectral axis is
+# radio velocity (LSRK). Everything else (beam, kernel, pixel, geometry) is
+# auto-detected -- see docs/config_example.yaml and docs/config_reference.yaml.
+# Input files must already be LSR-shifted (sdhdf_modify -lsr_regrid).
+
+spectral:
+  axis_type: VRAD

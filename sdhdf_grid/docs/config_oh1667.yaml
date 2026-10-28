@@ -1,0 +1,7 @@
+# OH 1667 MHz main line (2Pi_3/2 J=3/2 F=2-2): velocity axis, LSRK.
+# Everything else auto-detected (see docs/config_reference.yaml). Input
+# files must already be LSR-shifted (sdhdf_modify -lsr_regrid).
+
+spectral:
+  axis_type: VRAD
+  rest_freq_mhz: 1667.35903

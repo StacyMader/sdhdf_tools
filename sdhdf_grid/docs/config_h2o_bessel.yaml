@@ -1,0 +1,24 @@
+# 22 GHz water maser, resolution-preserving variant: Gaussian-tapered
+# Bessel kernel (Mangum, Emerson & Greisen 2007) -- requires the MEAN
+# statistic (negative sidelobe weights are only meaningful as a linear
+# convolution); clip_fraction restores outlier robustness. See
+# docs/config_h2o.yaml for the standard WGTMED setup and the beam note.
+
+kernel:
+  beam_fwhm_arcmin: 1.1
+  kernel_type: GAUSSBESSEL
+
+statistic:
+  statistic: MEAN
+  clip_fraction: 0.2
+  blank_level: 3.0    # gBlankLevel: blank pixels with beam-RSS < 3 (interior
+                      # of this raster sits at ~7.4, bad border pixels < 3.2)
+                      # -- suppresses the negative-sidelobe edge blowups
+                      # MEAN+GAUSSBESSEL otherwise produces at map borders
+
+spectral:
+  axis_type: VRAD
+  rest_freq_mhz: 22235.07985
+
+output:
+  bunit: Jy/beam

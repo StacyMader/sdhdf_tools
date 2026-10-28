@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sdhdf_grid"
+version = "0.1.0"
+description = "Robust multibeam gridding of SDHDF spectral-line data into FITS cubes (gridzilla/MBGridder successor for SDHDF)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "astropy>=5",
+    "h5py>=3.7",
+    "pyyaml>=6.0",
+    "psutil>=5.9",
+    "pyINSPECTA",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+sdhdf_grid = "sdhdf_grid.cli.grid:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sdhdf_grid"]

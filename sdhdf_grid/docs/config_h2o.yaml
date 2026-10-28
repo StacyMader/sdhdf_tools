@@ -1,0 +1,21 @@
+# 22 GHz water maser (H2O 6_16-5_23, rest 22235.07985 MHz) with the Parkes
+# 13MM receiver: velocity axis, LSRK. Input files must already be
+# LSR-shifted (sdhdf_modify -lsr_regrid).
+#
+# beam_fwhm_arcmin is set explicitly: the built-in 13MM table entries are
+# theoretical diffraction-limit placeholders (0.88' at 22.2 GHz, likely too
+# small vs the real illuminated beam) -- 1.1' is what the historical
+# pksgridzilla 13mm H2O reference cube used (BMAJ in
+# /Volumes/MURRIYANG_1/RCrA/Parkes/13mm/mms13_otf/h2o_WGTMED.fits).
+# Kernel/cutoff/pixel auto-derive from it. Replace with a real measured
+# value when one exists.
+#
+kernel:
+  beam_fwhm_arcmin: 1.1
+
+spectral:
+  axis_type: VRAD
+  rest_freq_mhz: 22235.07985
+
+output:
+  bunit: Jy/beam    # sdhdf_calibrate with the 13MM fluxcal set (added 2026-08-06)

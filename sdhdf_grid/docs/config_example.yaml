@@ -1,0 +1,27 @@
+# sdhdf_grid config -- the short version.
+#
+# Everything not listed here is auto-detected or defaulted sensibly: beam,
+# kernel, cutoff and pixel sizes come from the input file's own frequency
+# content against the real per-receiver beam table (UWL/MARS/13MM), the map
+# geometry is autosized from the data's sky coverage, and the statistic
+# defaults to WGTMED. A config file is optional -- for a continuum cube
+#
+#     sdhdf_grid -B band_SB3 -o cube.fits uwl_*.hdf
+#
+# works with no config at all. The full field list (projection, explicit
+# geometry, beam/kernel overrides, ...) is in docs/config_reference.yaml.
+
+output:
+  path: cube.fits
+  bunit: Jy/beam
+
+selection:
+  bands: all         # multi-band files need exactly one band, e.g. [band_SB3]
+                     # (or -B band_SB3 on the command line)
+
+statistic:
+  statistic: WGTMED  # WGTMED | MEDIAN | MEAN | SUM | RSS | NSPECTRA | FLAGRATE
+
+spectral:
+  axis_type: FREQ    # FREQ for continuum; VRAD for a velocity axis (HI --
+                     # see docs/config_hi.yaml)

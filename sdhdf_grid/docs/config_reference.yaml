@@ -1,0 +1,80 @@
+# sdhdf_grid FULL config reference -- every accepted field, with its default.
+#
+# You almost never need most of this: see docs/config_example.yaml for the
+# short list of fields worth editing, and note that running with no config
+# file at all works too (everything below has a sensible default or is
+# auto-detected). Every field maps 1:1 onto MBGridder's MVP parameter set
+# (docs/comparison_with_mbgridder.md); original Glish parameter names from
+# pksgridzilla.cc are noted for cross-reference.
+#
+# Auto-detection: beam_fwhm_arcmin / kernel_fwhm_arcmin / cutoff_radius_arcmin
+# / pixel_width_arcmin all default to null = detected from the input file's
+# own frequency content against the real per-receiver beam table
+# (src/sdhdf_grid/config/beam_tables.py -- UWL, MARS, 13MM; UWL RF band 2
+# values are real measured numbers from the UWL system description paper's
+# Table 1, everything else is a theoretical diffraction-limit placeholder
+# pending real measurements). Derived ratios: kernel = beam * 12/14.4,
+# cutoff = kernel / 2, pixel = beam / 3.6. An explicit value always wins.
+
+wcs:
+  projection: SIN               # gProjection (any WCSLIB code; NCP is translated to SIN+PV)
+  pv: []                        # gPV (PV2_m projection parameters)
+  coord_sys: EQUATORIAL         # gCoordSys: EQUATORIAL | ECLIPTIC | GALACTIC | AZ-EL | ZPA-EL | FEED-PLANE
+  ref_point: false              # gRefPoint: use reference_lng/lat as CRVAL
+  reference_lng: 0.0
+  reference_lat: -90.0
+  lonpole: 999.0                # 999.0 = let WCSLIB compute the default
+  latpole: 999.0
+  autosize: true                # gAutoSize: size the map from the data's sky coverage
+  centre_lng: null              # required if autosize: false
+  centre_lat: null
+  image_width: null             # pixels; null + autosize -> computed
+  image_height: null
+  pixel_width_arcmin: null      # gPixelWidth -- null -> beam_fwhm_arcmin / 3.6
+  pixel_height_arcmin: null     # null -> same as pixel_width_arcmin
+  int_ref_pix: 1                # 0 = exact CRPIX, 1 = round to integer, 2 = centre_* ARE crpix
+
+kernel:
+  kernel_type: TOP-HAT          # gKernelType: TOP-HAT | GAUSSIAN | BOX | GAUSSBESSEL.
+                                # GAUSSBESSEL = Gaussian-tapered Bessel (Mangum,
+                                # Emerson & Greisen 2007), the resolution-preserving
+                                # OTF kernel from gbtgridder/cygrid; requires
+                                # statistic: MEAN (its negative sidelobe weights
+                                # are only meaningful in a linear convolution)
+  kernel_fwhm_arcmin: null      # gKernelFWHM -- null -> beam_fwhm_arcmin * 12/14.4
+                                # (GAUSSBESSEL: null -> beam_fwhm_arcmin exactly)
+  beam_fwhm_arcmin: null        # gBeamFWHM -- null -> looked up per-band (see header)
+  cutoff_radius_arcmin: null    # gCutoffRadius -- null -> kernel_fwhm_arcmin / 2
+                                # (GAUSSBESSEL: null -> kernel_fwhm_arcmin, its
+                                # full support radius).
+                                # ONE parameter: it bounds which pixels a dump
+                                # contributes to AND pads the autosized map,
+                                # kept in sync internally.
+  beam_normal: true             # gBeamNormal: divide each datum by its beam response
+  beam_weight: 1                # gBeamWeight: 0-3, weight by beam response to this power
+
+statistic:
+  statistic: WGTMED             # gStatistic: WGTMED | MEDIAN | MEAN | SUM | RSS | NSPECTRA | FLAGRATE
+  clip_fraction: 0.0            # gClipFraction (ignored for WGTMED/MEDIAN, already robust)
+  blank_level: 0.0              # gBlankLevel: blank pixels with beam-RSS below this
+                                # (averaging statistics only; 0 = off). Recommended
+                                # >0 for GAUSSBESSEL+MEAN -- suppresses border blowups
+  pol_mode: A&B                 # A | B | A&B (mean of unflagged A/B; cross-pol
+                                # products in 4-pol data are never used)
+
+spectral:
+  axis_type: FREQ               # FREQ | VRAD | VOPT
+  rest_freq_mhz: 1420.40575
+  doppler_frame: LSRK           # -> SPECSYS / VELO-xxx suffix / VELREF
+
+output:
+  path: cube.fits
+  bunit: Jy/beam
+  bscale: 1.0
+
+selection:
+  beams: all                    # or a list: [beam_0, beam_1]
+  bands: all                    # MUST resolve to exactly ONE band on multi-band
+                                # files -- set e.g. [band_SB0], or use -B on the
+                                # command line (gridding assumes one shared
+                                # frequency axis)
