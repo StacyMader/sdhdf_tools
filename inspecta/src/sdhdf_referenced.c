@@ -265,6 +265,9 @@ int main(int argc, char **argv)
 
   b = 0;  /* single beam */
   nBandOut = 0;
+  /* (sig - ref)/ref x Tsys: antenna temperature */
+  sdhdf_setAttributeString(dataAttributes, &nDataAttributes, (char *)"UNIT", (char *)"K");
+  sdhdf_setAttributeString(freqAttributes, &nFreqAttributes, (char *)"UNIT", (char *)"MHz");
 
   for (i = 0; i < inFile->beam[b].nBand; i++) {
     int nchan = inFile->beam[b].bandHeader[i].nchan;
