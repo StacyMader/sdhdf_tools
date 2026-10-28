@@ -344,6 +344,97 @@ int sdhdf_loadFlags2Array(sdhdf_fileStruct *inFile,int beam,int band,unsigned ch
 // Type = 1: astro_data
 // Type = 2: cal_on
 // Type = 3: cal_off
+//
+// Noise source duty cycle mismatch (Apollo backend). The backend records CAL_DUTY_CYCLE
+// (configuration/instrument_configuration) = 0.13889 while the noise source is switched with
+// the scheduled duty cycle (metadata/schedule: cal.duty_cycle, in per cent; 50), and splits the
+// noise source data with the recorded value: the "on" window (a fraction d of the cycle) lies
+// inside the true on phase (fraction D), so calibrator_data_on is correct, but
+// calibrator_data_off also contains a fraction beta = (D-d)/(1-d) of the on phase and the
+// on - off step comes out (1-beta) = 0.58 times too small. Confirmed with the 32-bin
+// calibrator_data_binned profiles of 2026 UWL files (true duty cycle 0.500, stored on = binned
+// on, stored step / binned step = 0.578-0.591). Returns beta (0 if no correction is needed or
+// the duty cycles are not both recorded); the off data are corrected as
+// off = (off - beta on)/(1 - beta)
+//
+double sdhdf_calOffContamination(sdhdf_fileStruct *inFile)
+{
+  static char lastFile[MAX_STRLEN] = "";
+  static double lastBeta = 0;
+  hid_t dset,mtype,ftype,stype;
+  hsize_t n;
+  double d=-1,D=-1,beta=0;
+  herr_t (*oldFunc)(hid_t,void*);
+  void *oldData;
+  char *sched,*p;
+
+  if (strcmp(lastFile,inFile->fname)==0) return lastBeta;
+  H5Eget_auto2(H5E_DEFAULT,&oldFunc,&oldData);
+  H5Eset_auto2(H5E_DEFAULT,NULL,NULL);
+  // Recorded duty cycle (first row: the same for every stream)
+  if (H5Lexists(inFile->fileID,"configuration",H5P_DEFAULT) > 0 &&
+      H5Lexists(inFile->fileID,"configuration/instrument_configuration",H5P_DEFAULT) > 0 &&
+      (dset = H5Dopen2(inFile->fileID,"configuration/instrument_configuration",H5P_DEFAULT)) >= 0)
+    {
+      ftype = H5Dget_type(dset);
+      n = H5Sget_simple_extent_npoints(H5Dget_space(dset));
+      if (H5Tget_member_index(ftype,"CAL_DUTY_CYCLE") >= 0 &&
+	  H5Tget_member_class(ftype,H5Tget_member_index(ftype,"CAL_DUTY_CYCLE")) == H5T_FLOAT && n > 0)
+	{
+	  double *v = (double *)malloc(sizeof(double)*n);
+	  mtype = H5Tcreate(H5T_COMPOUND,sizeof(double));
+	  H5Tinsert(mtype,"CAL_DUTY_CYCLE",0,H5T_NATIVE_DOUBLE);
+	  if (H5Dread(dset,mtype,H5S_ALL,H5S_ALL,H5P_DEFAULT,v) >= 0) d = v[0];
+	  H5Tclose(mtype); free(v);
+	}
+      H5Tclose(ftype); H5Dclose(dset);
+    }
+  // Scheduled duty cycle (per cent), from the schedule parameters
+  if (d > 0 && H5Lexists(inFile->fileID,"metadata/schedule",H5P_DEFAULT) > 0 &&
+      (dset = H5Dopen2(inFile->fileID,"metadata/schedule",H5P_DEFAULT)) >= 0)
+    {
+      ftype = H5Dget_type(dset);
+      int im = H5Tget_member_index(ftype,"SCHEDULE_METADATA");
+      if (im >= 0 && H5Tget_member_class(ftype,im) == H5T_STRING)
+	{
+	  hid_t mt = H5Tget_member_type(ftype,im);
+	  size_t len = H5Tget_size(mt);
+	  n = H5Sget_simple_extent_npoints(H5Dget_space(dset));
+	  if (!H5Tis_variable_str(mt) && n > 0)
+	    {
+	      sched = (char *)calloc(n*(len+1),1);
+	      stype = H5Tcopy(H5T_C_S1); H5Tset_size(stype,len+1);
+	      mtype = H5Tcreate(H5T_COMPOUND,len+1);
+	      H5Tinsert(mtype,"SCHEDULE_METADATA",0,stype);
+	      if (H5Dread(dset,mtype,H5S_ALL,H5S_ALL,H5P_DEFAULT,sched) >= 0)
+		{
+		  if ((p = strstr(sched,"'cal.duty_cycle': '")) || (p = strstr(sched,"'cal.dutycycle': '")))
+		    {
+		      p = strchr(p,':'); p += 3;
+		      if (sscanf(p,"%lf",&D)==1) D /= 100.0;
+		    }
+		}
+	      H5Tclose(mtype); H5Tclose(stype); free(sched);
+	    }
+	  H5Tclose(mt);
+	}
+      H5Tclose(ftype); H5Dclose(dset);
+    }
+  H5Eset_auto2(H5E_DEFAULT,oldFunc,oldData);
+
+  if (d > 0 && D > 0 && d < D - 1e-3 && D < 1)
+    {
+      beta = (D-d)/(1-d);
+      printf("NOTE: %s: noise source data split with duty cycle %.5f but switched with %.3f (schedule):"
+	     " correcting calibrator off data (step x %.4f)\n",inFile->fname,d,D,1.0/(1.0-beta));
+    }
+  else if (d > 0 && D > 0 && d > D + 1e-3)
+    printf("WARNING: %s: recorded noise source duty cycle %.5f exceeds the scheduled %.3f: calibrator data not corrected\n",
+	   inFile->fname,d,D);
+  strcpy(lastFile,inFile->fname); lastBeta = beta;
+  return beta;
+}
+
 void sdhdf_loadBandData(sdhdf_fileStruct *inFile,int beam,int band,int type)
 {
   int i,j,n;
@@ -573,7 +664,28 @@ void sdhdf_loadBandData(sdhdf_fileStruct *inFile,int beam,int band,int type)
 	  sdhdf_extractPols(&(inFile->beam[beam].bandData[band].cal_on_data),allData,nchan,ndump,npol);
 	}
 	  else if (type==3)
-	sdhdf_extractPols(&(inFile->beam[beam].bandData[band].cal_off_data),allData,nchan,ndump,npol);
+	{
+	  // Duty cycle mismatch: remove the on phase from the off data (see sdhdf_calOffContamination)
+	  double beta = sdhdf_calOffContamination(inFile);
+	  if (beta > 0)
+	    {
+	      char onName[MAX_STRLEN],*q;
+	      hid_t onID;
+	      float *onData;
+	      unsigned long int k,nAll = (unsigned long int)nchan*npol*ndump;
+	      strcpy(onName,dataName);
+	      if ((q = strstr(onName,"_off")) && q[4]=='\0') strcpy(q,"_on");
+	      onID = H5Dopen2(inFile->fileID,onName,H5P_DEFAULT);
+	      onData = (float *)malloc(sizeof(float)*nAll);
+	      if (onID >= 0 && H5Dread(onID,H5T_NATIVE_FLOAT,H5S_ALL,H5S_ALL,H5P_DEFAULT,onData) >= 0)
+		for (k=0;k<nAll;k++) allData[k] = (allData[k] - beta*onData[k])/(1.0-beta);
+	      else
+		printf("WARNING: unable to read %s: calibrator off data not corrected\n",onName);
+	      if (onID >= 0) H5Dclose(onID);
+	      free(onData);
+	    }
+	  sdhdf_extractPols(&(inFile->beam[beam].bandData[band].cal_off_data),allData,nchan,ndump,npol);
+	}
       free(allData);
 
       status = H5Dclose(dataset_id);
