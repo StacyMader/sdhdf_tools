@@ -173,6 +173,7 @@ sdhdf_pointing_SOURCES = sdhdf_pointing.c \
   $(COMMON_SRCS)
 
 sdhdf_beamFit_SOURCES = sdhdf_beamFit.c \
+  sdhdf_beamFit_plot.c \
   $(COMMON_SRCS)
 
 sdhdf_autoFlag_SOURCES = sdhdf_autoFlag.c \

@@ -40,6 +40,7 @@
 #include "inspecta.h"
 #include "hdf5.h"
 #include "TKnonlinearFit.h"
+#include "sdhdf_beamFit_plot.h"
 
 #define VNUM "v1.0"
 #define MAX_SCANS 1024
@@ -47,23 +48,7 @@
 #define MAX_POL_CAL_CHAN 4096   // as in sdhdf_calibrate.c
 #define MAX_RFI 512             // as in sdhdf_autoFlag.c
 
-typedef struct {
-  char fname[MAX_STRLEN];
-  char source[MAX_STRLEN];
-  char band[64];
-  double freq;            // band centre (MHz) of the averaged channels
-  int ns;                 // 0 = EW (RA) scan, 1 = NS (Dec) scan
-  double cross;           // mean offset across the scan (arcmin)
-  double el;              // mean elevation (deg)
-  int haveCal;            // 1 = in K, 0 = in counts
-  int npts;
-  int ok[2];
-  double par[2][5];       // amplitude, centre (arcmin), FWHM (arcmin), baseline, slope
-  double err[2][5];
-  double rms[2];
-  double mjd;             // mean MJD of the scan
-  char rcvr[64];          // receiver (primary header)
-} scanFitStruct;
+typedef beamFit_scanStruct scanFitStruct; // (sdhdf_beamFit_plot.h)
 
 void help()
 {
@@ -83,6 +68,8 @@ void help()
   printf("-allDumps         Fit every dump (default: only dumps with FSTAT 2 or 3, ramping/scanning, if recorded)\n");
   printf("-o <file>         Also write the results to this file\n");
   printf("-noPersistentRFI  Do not exclude the channels in the runtime persistent RFI list\n");
+  printf("-plot             Display graphical results in PGPLOT window (interactive, requires X11)\n");
+  printf("-noplot           Disable graphical output (default for batch processing)\n");
   printf("\nInput: one file per scan (all bands in each file are fitted). The scan direction is found from\n");
   printf("the positions. The continuum level is converted to K with the noise source (Tcal as for\n");
   printf("sdhdf_calibrate -tcal). Flagged channels, and those in the runtime persistent RFI list\n");
@@ -99,6 +86,7 @@ void help()
   printf("\nModel: T(x) = A exp(-4 ln2 (x-x0)^2/FWHM^2) + b0 + b1 (x-x0)\n");
   printf("\nExample:\n\n");
   printf("sdhdf_beamFit uwl_220916_220704_2.hdf uwl_220916_220944_2.hdf\n");
+  printf("sdhdf_beamFit -plot uwl_220916_220704_2.hdf uwl_220916_220944_2.hdf\n");
   exit(1);
 }
 
@@ -441,7 +429,7 @@ int main(int argc,char *argv[])
 {
   int i,j,k,b,p,d;
   char fname[MAX_FILES][MAX_STRLEN];
-  int nFiles=0,nScan=0,allDumps=0;
+  int nFiles=0,nScan=0,allDumps=0,displayPlot=0;
   double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0,tbSet=-1;
   char outName[MAX_STRLEN]="",csvName[MAX_STRLEN]="",csvTmbName[MAX_STRLEN]="";
   FILE *fout=NULL,*fcsv=NULL,*fcsvTmb=NULL;
@@ -466,6 +454,8 @@ int main(int argc,char *argv[])
       else if (strcmp(argv[i],"-tb")==0) sscanf(argv[++i],"%lf",&tbSet);
       else if (strcmp(argv[i],"-csv")==0) strcpy(csvName,argv[++i]);
       else if (strcmp(argv[i],"-csvTmb")==0) strcpy(csvTmbName,argv[++i]);
+      else if (strcmp(argv[i],"-plot")==0) displayPlot=1;
+      else if (strcmp(argv[i],"-noplot")==0) displayPlot=0;
       else if (argv[i][0]=='-') {printf("ERROR: unknown argument >%s<\n",argv[i]); exit(1);}
       else strcpy(fname[nFiles++],argv[i]);
     }
@@ -717,6 +707,12 @@ int main(int argc,char *argv[])
 			int m=0;
 			for (k=seg0;k<seg1;k++) ys[m++] = lev[p][idx[k]]*kPerCount[p];
 			s->ok[p] = (n > 10) && fitScan(xs,ys,n,fwhm0,s->par[p],s->err[p],&s->rms[p]);
+			if (displayPlot)
+			  {
+			    if (p==0) s->x = (float *)malloc(sizeof(float)*n);
+			    s->y[p] = (float *)malloc(sizeof(float)*n);
+			    for (k=0;k<n;k++) {if (p==0) s->x[k] = xs[k]; s->y[p][k] = ys[k];}
+			  }
 			out2(stdout,fout,"%s %s %.3f %s %s %.3f %.3f %.3f %.3f %.4g %.2g %.5g %.3g %.3g %s %d %.2f %.1f%s\n",
 			     fname[j],bh->label,fc,(s->ns) ? "NS" : "EW",(p==0) ? "AA" : "BB",
 			     s->par[p][2],s->err[p][2],s->par[p][1],s->err[p][1],s->par[p][0],s->err[p][0],
@@ -826,6 +822,12 @@ int main(int argc,char *argv[])
   if (fout) fclose(fout);
   if (fcsv) fclose(fcsv);
   if (fcsvTmb) fclose(fcsvTmb);
+
+  // Display graphical results if requested
+  if (displayPlot) {
+    beamFit_displayResults(scan, nScan, 1);
+    for (i=0;i<nScan;i++) {free(scan[i].x); free(scan[i].y[0]); free(scan[i].y[1]);}
+  }
 
   free(scan); free(tcal); free(inFile);
 }
