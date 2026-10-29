@@ -1,5 +1,3 @@
 # Filename                            <MJD FROM>   <MJD TO>
-uwl_210911_142647.anitaLines.fluxcal  0            59655.5
-uwl_220928_114054.anitaLines.fluxcal  59655.5      61155
 uwl_260425_223138.cf.fluxcal          61155         70000
 

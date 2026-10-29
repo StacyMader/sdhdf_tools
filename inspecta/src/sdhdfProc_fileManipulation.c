@@ -485,9 +485,7 @@ void sdhdf_loadBandData(sdhdf_fileStruct *inFile,int beam,int band,int type)
 	//	printf("Done loading frequency, ndims = %d\n",ndims);
       }
       // Read attributes
-            printf("Reading attributes\n");
       inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq = sdhdf_getNattributes(inFile,dataName);
-            printf("Number of attributes = %d FREQUENCY SECTION\n",inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq);
       for (j=0;j<inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq;j++)
       	{
 	  //	  	  printf("key GEORGE loading: j = %d\n",j);
@@ -606,7 +604,6 @@ void sdhdf_loadBandData(sdhdf_fileStruct *inFile,int beam,int band,int type)
 	else if (type==3)
 	  status = H5Dread(dataset_id,H5T_NATIVE_DOUBLE,H5S_ALL,H5S_ALL,H5P_DEFAULT,inFile->beam[beam].bandData[band].cal_off_data.freq);
 
-	printf("Number of dimentions = %d\n",ndims);
 	
 	if (ndims==1)
 	  {

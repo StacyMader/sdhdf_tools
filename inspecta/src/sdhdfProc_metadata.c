@@ -1051,8 +1051,13 @@ void sdhdf_loadObsHeader(sdhdf_fileStruct *inFile,int type)
 		if (havePress) H5Tinsert(val_tid,"PRESSURE",HOFFSET(sdhdf_obsParamsStruct,pressure),H5T_NATIVE_DOUBLE);
 		if (haveHumid) H5Tinsert(val_tid,humidField,HOFFSET(sdhdf_obsParamsStruct,relHumidity),H5T_NATIVE_DOUBLE);
 
-		if (!(haveTemp && havePress && haveHumid))
-		  printf("WARNING: [%s] %s: weather data (temperature/pressure/humidity) not fully available -- this looks like an older SDHDF file that did not record it. Opacity correction will be skipped where affected.\n",inFile->fname,label);
+		// (once per file, not for every band)
+		static char warnedFile[MAX_STRLEN]="";
+		if (!(haveTemp && havePress && haveHumid) && strcmp(warnedFile,inFile->fname)!=0)
+		  {
+		    strcpy(warnedFile,inFile->fname);
+		    printf("WARNING: [%s] weather data (temperature/pressure/humidity) not fully available -- this looks like an older SDHDF file that did not record it. Opacity correction will be skipped where affected.\n",inFile->fname);
+		  }
 	      }
 
 	      if (type==1)
@@ -1904,13 +1909,16 @@ void sdhdf_loadPersistentRFI(sdhdf_rfi *rfi,int *nRFI,int maxRFI,char *tel)
 		  sscanf(str,"%d %s %s %lf %lf %lf %lf",&(rfi[*nRFI].type),
 			 rfi[*nRFI].observatory,rfi[*nRFI].receiver,&(rfi[*nRFI].f0),&(rfi[*nRFI].f1),
 			 &(rfi[*nRFI].mjd0),&(rfi[*nRFI].mjd1));
-		  (*nRFI)++;
-		  // SHOULD CHCEK IF EXCEEDS MAXRFI -- FIX ME
+		  if (++(*nRFI) == maxRFI)
+		    {
+		      printf("WARNING: more than %d entries in %s: the rest are ignored\n",maxRFI,fname);
+		      break;
+		    }
 		}
 	    }
 	}
+      fclose(fin);
     }
-  fclose(fin);
 }
 
 void sdhdf_loadTransientRFI(sdhdf_transient_rfi *rfi,int *nRFI,int maxRFI,char *tel)
@@ -1950,13 +1958,16 @@ void sdhdf_loadTransientRFI(sdhdf_transient_rfi *rfi,int *nRFI,int maxRFI,char *
 		  sscanf(str,"%d %s %s %lf %lf %lf %lf %lf %lf %lf",&(rfi[*nRFI].type),
 			 rfi[*nRFI].observatory,rfi[*nRFI].receiver,&(rfi[*nRFI].f0),&(rfi[*nRFI].f1),
 			 &(rfi[*nRFI].mjd0),&(rfi[*nRFI].mjd1),&rfi[*nRFI].threshold,&rfi[*nRFI].f2,&rfi[*nRFI].f3);
-		  (*nRFI)++;
-		  // SHOULD CHCEK IF EXCEEDS MAXRFI -- FIX ME
+		  if (++(*nRFI) == maxRFI)
+		    {
+		      printf("WARNING: more than %d entries in %s: the rest are ignored\n",maxRFI,fname);
+		      break;
+		    }
 		}
 	    }
 	}
+      fclose(fin);
     }
-  fclose(fin);
 }
 
 // Obtain the directory name corresponding to a telescope name

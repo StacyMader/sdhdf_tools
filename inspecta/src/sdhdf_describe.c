@@ -109,6 +109,11 @@ int main(int argc,char *argv[])
 	showHistory=1;
       else if (strcmp(argv[i],"-software")==0)
 	showSoftware=1;
+      else if (argv[i][0]=='-')
+	{
+	  printf("ERROR: unknown argument >%s< (-h for help)\n",argv[i]);
+	  exit(1);
+	}
       else
 	{
 	  strcpy(fname[nFiles++],argv[i]);

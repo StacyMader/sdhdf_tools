@@ -45,6 +45,7 @@
 #define MAX_SCANS 1024
 #define NBLOCK 256              // channel blocks for the robust per-dump average
 #define MAX_POL_CAL_CHAN 4096   // as in sdhdf_calibrate.c
+#define MAX_RFI 512             // as in sdhdf_autoFlag.c
 
 typedef struct {
   char fname[MAX_STRLEN];
@@ -81,9 +82,12 @@ void help()
   printf("-csvTmb <file>    Write 1/eta_MB per pol (T_A -> T_MB) as a CSV for sdhdf_fluxScale -unit K\n");
   printf("-allDumps         Fit every dump (default: only dumps with FSTAT 2 or 3, ramping/scanning, if recorded)\n");
   printf("-o <file>         Also write the results to this file\n");
+  printf("-noPersistentRFI  Do not exclude the channels in the runtime persistent RFI list\n");
   printf("\nInput: one file per scan (all bands in each file are fitted). The scan direction is found from\n");
   printf("the positions. The continuum level is converted to K with the noise source (Tcal as for\n");
-  printf("sdhdf_calibrate -tcal). Without noise source data, the per-dump system temperature recorded in\n");
+  printf("sdhdf_calibrate -tcal). Flagged channels, and those in the runtime persistent RFI list\n");
+  printf("(rfi/persistentRFI.dat, as sdhdf_autoFlag uses), are left out. Without noise source data, the\n");
+  printf("per-dump system temperature recorded in\n");
   printf("RPFITS (legacy_tsys, from rpfits2sdhdf) is used if present; otherwise the level stays in counts\n");
   printf("and no efficiencies are given. A file holding several scans (e.g. an RPFITS RA and Dec scan)\n");
   printf("is split into its scans; EW and NS scans in the same file are paired with each other.\n");
@@ -182,8 +186,9 @@ double medianD(double *v,int n)
 
 // Continuum level of each dump for pols AA (out[0]) and BB (out[1]) over channels
 // ch0..ch1: unflagged channel means in NBLOCK blocks, then the median of the blocks
-// (robust to narrow RFI). Reads the data dump by dump (4- or 5-dimensional data sets)
-int dumpLevels(sdhdf_fileStruct *inFile,int b,int i,int ch0,int ch1,int ndump,double *out[2])
+// (robust to narrow RFI). Reads the data dump by dump (4- or 5-dimensional data sets).
+// skip (NULL or ch1-ch0+1 long) marks further channels to leave out (persistent RFI)
+int dumpLevels(sdhdf_fileStruct *inFile,int b,int i,int ch0,int ch1,int ndump,const unsigned char *skip,double *out[2])
 {
   char name[MAX_STRLEN],fname[MAX_STRLEN];
   hid_t dset,space,mspace,fdset=-1,fspace=-1,fmspace=-1;
@@ -237,7 +242,7 @@ int dumpLevels(sdhdf_fileStruct *inFile,int b,int i,int ch0,int ch1,int ndump,do
 	      int k0 = (int)((long)bk*nch/NBLOCK), k1 = (int)((long)(bk+1)*nch/NBLOCK);
 	      double s=0; int n=0;
 	      for (k=k0;k<k1;k++)
-		if (!flag[k] && isfinite(buf[p*nch+k])) {s += buf[p*nch+k]; n++;}
+		if (!flag[k] && !(skip && skip[k]) && isfinite(buf[p*nch+k])) {s += buf[p*nch+k]; n++;}
 	      if (n > (k1-k0)/2) blk[nb++] = s/n;
 	    }
 	  out[p][d] = (nb > 0) ? medianD(blk,nb) : NAN;
@@ -421,6 +426,17 @@ void out2(FILE *f1,FILE *f2,const char *fmt,...)
   if (f2) {va_start(ap,fmt); vfprintf(f2,fmt,ap); va_end(ap);}
 }
 
+// Is frequency f (MHz) in a persistent RFI range that applies to this receiver and MJD?
+int inPersistentRFI(sdhdf_rfi *rfi,int nRFI,const char *rcvr,double mjd,double f)
+{
+  int k;
+  for (k=0;k<nRFI;k++)
+    if (f > rfi[k].f0 && f < rfi[k].f1 && mjd >= rfi[k].mjd0 && mjd <= rfi[k].mjd1 &&
+	(strcasecmp(rfi[k].receiver,"all")==0 || strcasecmp(rfi[k].receiver,rcvr)==0))
+      return 1;
+  return 0;
+}
+
 int main(int argc,char *argv[])
 {
   int i,j,k,b,p,d;
@@ -434,6 +450,8 @@ int main(int argc,char *argv[])
   sdhdf_fluxCalibration *tcal = (sdhdf_fluxCalibration *)malloc(sizeof(sdhdf_fluxCalibration)*MAX_POL_CAL_CHAN);
   int nTcal=0;
   char obsDir[1024];
+  sdhdf_rfi *rfi = (sdhdf_rfi *)malloc(sizeof(sdhdf_rfi)*MAX_RFI);
+  int nRFI=-1,useRFI=1; // nRFI: -1 until the list is loaded (from the first file's telescope)
 
   if (argc==1) help();
   for (i=1;i<argc;i++)
@@ -443,6 +461,7 @@ int main(int argc,char *argv[])
       else if (strcmp(argv[i],"-flux")==0) sscanf(argv[++i],"%lf",&fluxSet);
       else if (strcmp(argv[i],"-diameter")==0) sscanf(argv[++i],"%lf",&diameter);
       else if (strcasecmp(argv[i],"-allDumps")==0) allDumps=1;
+      else if (strcasecmp(argv[i],"-noPersistentRFI")==0) useRFI=0;
       else if (strcmp(argv[i],"-o")==0) strcpy(outName,argv[++i]);
       else if (strcmp(argv[i],"-tb")==0) sscanf(argv[++i],"%lf",&tbSet);
       else if (strcmp(argv[i],"-csv")==0) strcpy(csvName,argv[++i]);
@@ -517,6 +536,8 @@ int main(int argc,char *argv[])
       if (fileHasCal && inFile->beam[0].bandData[0].astro_obsHeader[0].mjd < 59416)
 	printf("WARNING: %s is from before MJD 59416 (astronomy and noise source data not normalised by hits): "
 	       "temperatures, gain and efficiencies are not valid; beam widths and offsets are\n",fname[j]);
+      if (useRFI && nRFI < 0)
+	sdhdf_loadPersistentRFI(rfi,&nRFI,MAX_RFI,inFile->primary[0].telescope);
       if (nTcal==0 && fileHasCal)
 	{
 	  sdhdf_getTelescopeDirName(inFile->primary[0].telescope,obsDir);
@@ -533,7 +554,9 @@ int main(int argc,char *argv[])
 	      double *off_ew,*off_ns,*step;
 	      char dsName[MAX_STRLEN];
 	      scanFitStruct *s;
-	      int haveCal=0,*idx,nIdx=0,seg0;
+	      int haveCal=0,*idx,nIdx=0,seg0,nSkipRFI=0;
+	      unsigned char *skip;
+	      double mjdFile;
 
 	      // Channel range: frequencies are taken from the band header (low to high)
 	      lo = fmin(bh->f0,bh->f1); hi = fmax(bh->f0,bh->f1); dfch = (hi-lo)/nchan;
@@ -552,7 +575,17 @@ int main(int argc,char *argv[])
 	      fstat  = (double *)malloc(sizeof(double)*ndump);
 	      off_ew = (double *)malloc(sizeof(double)*ndump); off_ns = (double *)malloc(sizeof(double)*ndump);
 	      xs = (double *)malloc(sizeof(double)*ndump); ys = (double *)malloc(sizeof(double)*ndump);
-	      if (!dumpLevels(inFile,b,i,ch0,ch1,ndump,lev))
+	      // Channels in the persistent RFI list (frequencies from the band header, as above)
+	      mjdFile = inFile->beam[b].bandData[i].astro_obsHeader[0].mjd + inFile->beam[b].bandData[i].astro_obsHeader[0].fractional_mjd;
+	      skip = (unsigned char *)calloc(ch1-ch0+1,1);
+	      for (k=ch0;k<=ch1;k++)
+		{
+		  double f = (bh->f1 < bh->f0) ? hi - (k+0.5)*dfch : lo + (k+0.5)*dfch;
+		  if (nRFI > 0 && inPersistentRFI(rfi,nRFI,inFile->primary[0].rcvr,mjdFile,f)) {skip[k-ch0] = 1; nSkipRFI++;}
+		}
+	      if (nSkipRFI > 0)
+		printf("NOTE: %s %s: %d of %d channels in the persistent RFI list left out\n",fname[j],bh->label,nSkipRFI,ch1-ch0+1);
+	      if (!dumpLevels(inFile,b,i,ch0,ch1,ndump,skip,lev))
 		{printf("WARNING: no data for %s %s\n",fname[j],bh->label); continue;}
 	      sprintf(dsName,"%s/%s/metadata/obs_params",inFile->beamHeader[b].label,bh->label);
 	      use = (allDumps==0) && readCompoundDouble(inFile->fileID,dsName,"FSTAT",fstat,ndump);
@@ -578,6 +611,7 @@ int main(int argc,char *argv[])
 			  double f = inFile->beam[b].bandData[i].cal_on_data.freq[k],sd=0,t;
 			  int it;
 			  if (f < fc - 0.5*(ch1-ch0+1)*dfch || f > fc + 0.5*(ch1-ch0+1)*dfch) continue;
+			  if (nRFI > 0 && inPersistentRFI(rfi,nRFI,inFile->primary[0].rcvr,mjdFile,f)) continue;
 			  for (d=0;d<ndc;d++) sd += on[k+d*nc]-off[k+d*nc];
 			  it = (int)floor((f-tcal[0].freq)/(tcal[1].freq-tcal[0].freq)+0.5);
 			  if (it < 0 || it >= nTcal) continue;
@@ -695,7 +729,7 @@ int main(int argc,char *argv[])
 		if (nSkip > 0) printf("NOTE: %s %s: %d dumps outside the scans (e.g. slewing) not used\n",fname[j],bh->label,nSkip);
 	      }
 	      free(idx); free(step);
-	      free(lev[0]); free(lev[1]); free(fstat); free(off_ew); free(off_ns); free(xs); free(ys);
+	      free(skip); free(lev[0]); free(lev[1]); free(fstat); free(off_ew); free(off_ns); free(xs); free(ys);
 	    }
 	}
       sdhdf_closeFile(inFile);
