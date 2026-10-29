@@ -1,0 +1,198 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},frame=none,
+  breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,
+  language={},xleftmargin=0.5em,framexleftmargin=0.5em}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\setcounter{tocdepth}{1}
+
+\title{INSPECTA: guide for developers and users,\\ with a command reference}
+\author{Version 2.0, October 2026\\[2pt]
+\small Revises G.~Hobbs, \emph{sdhdfProc guide for developers}, version 1 (2022)}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+%======================================================================
+\section{About this document}
+
+The 2022 guide described the design of the SDHDF processing software (then \emph{sdhdfProc}),
+its build, the runtime directory and the file-access functions. This version updates those
+parts for INSPECTA as it is now, and adds a \textbf{command reference}: every program, grouped
+by task, with a one-line summary and its own option list. The option lists are produced by
+\cmd{docs/developer\_guide/make\_command\_reference.py}, which runs each program with \cmd{-h}
+(or with no arguments) and collects the output: rerun it after changing a program and rebuild
+this document to keep the reference current. The companion document \emph{SDHDF spectral line
+processing: worked examples with INSPECTA} (\cmd{docs/spectral\_line\_examples}) shows the
+programs used together on real data.
+
+%======================================================================
+\section{Design philosophy}
+
+INSPECTA is written in C. It is designed:
+\begin{itemize}
+\item to process SDHDF files that hold several frequency bands, spectral dumps and beams;
+\item for files many GB in size and bands covering very large bandwidths;
+\item for the Parkes (Murriyang) telescope, but usable by any single dish (or a beam formed
+  from an interferometer).
+\end{itemize}
+Each program reads one or more SDHDF files, does a small number of processing steps, and writes
+either a result (numbers, a table, a plot) or new SDHDF files for the next program. A typical
+pipeline for position-switched UWL spectra is:
+\begin{lstlisting}
+sdhdf_modify -T             average over the spectral dumps
+sdhdf_autoFlag -persistent  flag the known RFI
+sdhdf_calibrate             noise-source calibration (Jy with a .fluxcal, or K with -tcal)
+sdhdf_onoff -subtract       ON - OFF
+sdhdf_modify -lsr_regrid_sinc   Doppler correction to the LSR
+sdhdf_sum -divN -weight rms     average the epochs
+sdhdf_fitBaseline           remove the baseline
+sdhdf_lineFit               fit the lines
+\end{lstlisting}
+The code is meant to be read: most users should be able to follow the algorithm by looking at
+the program's source, and it needs few external libraries (HDF5, CFITSIO, PGPLOT, calceph,
+ERFA).
+
+%======================================================================
+\section{Conventions}
+
+\paragraph{Arguments.} Every program accepts \cmd{-h}. Input files are listed without a flag
+(\cmd{sdhdf\_modify -T *.hdf}); \cmd{-o} names a single output file. Programs that write one
+output per input take \cmd{-e <ext>}: the extension is inserted \emph{before} \cmd{.hdf}
+(\cmd{file.hdf} $\to$ \cmd{file.<ext>.hdf}; the old sdhdfProc appended it, \cmd{file.hdf.<ext>}),
+and the output is written next to the input. Chained extensions give names like
+\cmd{file.T.autoflag.calibrate.hdf}.
+
+\paragraph{Units.} The data sets carry a \cmd{UNIT} attribute (counts, K, Jy, or a quotient)
+that the programs set and propagate; \cmd{sdhdf\_grid} uses it for \cmd{BUNIT}.
+
+\paragraph{Flags and weights.} Each band has a \cmd{flags} data set (0 = good) and a
+\cmd{weights} data set. Flagged channels are left out of averages and fits; a channel with no
+good contribution is flagged in the output. Files without these data sets get all-good flags
+and weights of integration time $\times$ channel bandwidth.
+
+\paragraph{SDHDF versions.} The programs read SDHDF 2.x (Medusa, UWL), 3.0 and 4.0 (Apollo;
+\cmd{rpfits2sdhdf} output). Medusa data before MJD 59416 (2021-07-21) are not normalised by
+the number of hits: the astronomy and noise-source streams are on different scales, so absolute
+temperatures from those files are only valid against a calibrator observed the same day.
+
+\paragraph{Environment.}
+\begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}\toprule
+\cmd{SDHDF\_RUNTIME} & the runtime directory (required). \\
+\cmd{RECEIVER\_CONFIG\_CSV} & \cmd{rpfits2sdhdf}: receiver configuration table (receiver name and
+  Tsys renormalisation); \cmd{rpfits2sdhdf/data/pks\_receiver\_config\_usage.csv}. \\
+\cmd{SDHDF\_REFERENCED\_SANITY\_MAX} & \cmd{sdhdf\_referenced}: blank values above this many K
+  (default 50; 0 = off, needed for bright masers). \\
+\cmd{SDHDF\_REFERENCED\_REFFLOOR\_FRAC} & \cmd{sdhdf\_referenced}: reference channels below this
+  fraction of the reference rms are not used as divisors (default 0.01). \\ \bottomrule
+\end{tabularx}\end{center}
+
+%======================================================================
+\section{Building and installing}
+
+The repository (\cmd{sdhdf\_tools}) holds \cmd{inspecta/} (this software), \cmd{rpfits2sdhdf/},
+\cmd{sdhdf\_grid/} (Python) and \cmd{python/}. In \cmd{inspecta/}:
+\begin{lstlisting}
+./bootstrap
+./configure --prefix=$PWD CFLAGS="-O3 -I<calceph>/include -I<cfitsio>/include -I/opt/homebrew/include" \
+            LDFLAGS="-L<calceph>/lib -L<cfitsio>/lib -L/opt/homebrew/lib"
+make
+make install          # programs in inspecta/bin
+\end{lstlisting}
+After that, \cmd{make; make install} is enough unless the build system changes. A new program
+needs a line in \cmd{src/Makefile.am} (\cmd{bin\_PROGRAMS} and \cmd{<name>\_SOURCES}) and a
+\cmd{./bootstrap}. \cmd{rpfits2sdhdf} has its own \cmd{Makefile} (it links the INSPECTA object
+files and the vendored RPFITS library); \cmd{sdhdf\_grid} installs with \cmd{pip install -e .}
+into its own virtual environment.
+
+\paragraph{Tests.} Regression tests run the installed programs on real data and compare with an
+independent implementation (numpy/scipy) or an accepted baseline: \cmd{./run\_tests.sh}
+(\textasciitilde 20\,s) or \cmd{./run\_tests.sh --slow} (adds a 126-row \cmd{sdhdf\_beamFit}
+comparison with pyspot, \textasciitilde 40\,min). They are kept in a separate repository
+(\cmd{mad134/inspecta-tests}).
+
+%======================================================================
+\section{The runtime directory}
+
+\begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}\toprule
+\cmd{observatory/observatories.list} & directory name and aliases of each observatory (e.g.
+  \cmd{parkes Parkes PARKES Murriyang PKS}); the file's \cmd{TELESCOPE} must match an alias. \\
+\cmd{observatory/parkes/calibration/<rcvr>/} & per receiver (\cmd{UWL}, \cmd{13MM}, \cmd{MARS}):
+  \cmd{.fluxcal} files, \cmd{automatic\_selection\_fluxcal.txt} (file per MJD range for
+  \cmd{-fluxcal auto}), and for the UWL \cmd{tcal\_noflag.dat} (noise-source temperature per
+  channel, for \cmd{-tcal}). \\
+\cmd{observatory/parkes/rfi/} & \cmd{persistentRFI.dat} (type, observatory, receiver or
+  \cmd{all}, f0, f1, MJD range, description), \cmd{transientRFI.dat}, \cmd{cleanBands.dat}. \\
+\cmd{observatory/parkes/historyLog/} & changes to the system by date (e.g. the hit
+  normalisation from MJD 59416). \\
+\cmd{spectralLines/} & \cmd{spectralLines.dat} (rest frequencies for \cmd{sdhdf\_listLines});
+  \cmd{hyperfine/} (relative velocities and strengths: \cmd{NH3\_11}, \cmd{NH3\_22}, \cmd{NH3\_33}). \\
+\cmd{earth/}, \cmd{ephemeris/} & Earth orientation and solar-system ephemerides (Doppler
+  corrections, planet positions). \\
+\cmd{fileConversion/} & header templates for format conversion. \\ \bottomrule
+\end{tabularx}\end{center}
+
+%======================================================================
+\section{Typical workflows}
+
+\paragraph{UWL, position switched, in Jy.} \cmd{sdhdf\_modify -T}, \cmd{sdhdf\_autoFlag
+-persistent}, \cmd{sdhdf\_calibrate -fluxcal auto}, \cmd{sdhdf\_onoff -subtract},
+\cmd{sdhdf\_modify -lsr\_regrid\_sinc}, \cmd{sdhdf\_sum}, \cmd{sdhdf\_fitBaseline},
+\cmd{sdhdf\_lineFit}. A session's own 1934-638 ON/OFF gives its own \cmd{.fluxcal} with
+\cmd{sdhdf\_primaryFluxCal}.
+
+\paragraph{UWL in main-beam temperature.} As above with \cmd{sdhdf\_calibrate -tcal} (K); then
+\cmd{sdhdf\_beamFit -csvTmb} on the day's 1934-638 cross scans gives 1/$\eta_{MB}$ per band and
+polarisation, applied with \cmd{sdhdf\_fluxScale -unit K}.
+
+\paragraph{RPFITS (legacy backends).} \cmd{rpfits2sdhdf}, then \cmd{sdhdf\_referenced}
+((S$-$R)/R$\times$Tsys from the file's own reference dumps), \cmd{sdhdf\_fluxScale} with factors
+from \cmd{sdhdf\_beamFit} on a calibrator or planet observed in the same setup. The RPFITS
+``Tsys'' is the backend's Tsys/Cal times the receiver's \cmd{calparam.dat} values (recorded in
+the SYSCAL records), so its units are those of \cmd{calparam.dat}; factors derived from a
+calibrator with the same \cmd{calparam} cancel them.
+
+\paragraph{Maps.} Scanning data keep every dump: \cmd{sdhdf\_referenced} (RPFITS) or
+\cmd{sdhdf\_onoff} against a reference, \cmd{sdhdf\_modify -lsr\_regrid\_sinc}, a cut-out with
+\cmd{sdhdf\_extractBand -zoom}, \cmd{sdhdf\_fitBaseline} per dump, then \cmd{sdhdf\_grid} for
+the cube.
+
+%======================================================================
+\section{The library}
+
+The programs share five source files (prototypes in \cmd{inspecta.h}):
+\begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}\toprule
+\cmd{sdhdfProc\_fileManipulation.c} & open/close files; load bands and data
+  (\cmd{sdhdf\_openFile}, \cmd{sdhdf\_loadMetaData}, \cmd{sdhdf\_loadBandData}); write output
+  files, flags, weights and attributes. \\
+\cmd{sdhdfProc\_metadata.c} & read and write the header tables (primary header, beam and band
+  parameters, observation parameters for SDHDF 2--4); runtime look-ups (observatory, persistent
+  and transient RFI). \\
+\cmd{sdhdfProc\_calibration.c} & noise-source on/off, Tcal and \cmd{.fluxcal} loading and
+  selection, calibrator flux models. \\
+\cmd{sdhdfProc\_ephemeris.c} & Doppler corrections (LSR, barycentric) and planet positions. \\
+\cmd{sdhdfProc\_maths.c} & splines, fitting and statistics helpers. \\ \bottomrule
+\end{tabularx}\end{center}
+A program opens a file with \cmd{sdhdf\_initialiseFile} and \cmd{sdhdf\_openFile}, reads the
+headers with \cmd{sdhdf\_loadMetaData}, loads each band's spectra with
+\cmd{sdhdf\_loadBandData(inFile, beam, band, 1)} (2 and 3 for the noise source on/off), and
+writes a new file by copying the headers and the processed bands (see \cmd{sdhdf\_onoff.c} or
+\cmd{sdhdf\_sum.c} for short examples).
+
+%======================================================================
+\part*{Command reference}
+\addcontentsline{toc}{part}{Command reference}
+\input{commands}
+
+\end{document}
