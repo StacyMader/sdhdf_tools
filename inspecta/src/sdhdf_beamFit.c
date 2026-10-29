@@ -397,12 +397,21 @@ int fitScan(double *x,double *y,int n,double fwhm0,double *par,double *err,doubl
 	}
       for (j=0;j<5;j++) for (k=0;k<5;k++) jtj[j][k] += g[j]*g[k];
     }
-  if (invertMatrix(jtj,5))
-    for (j=0;j<5;j++) err[j] = (*rms)*sqrt(fabs(jtj[j][j]));
-  else
-    for (j=0;j<5;j++) err[j] = NAN;
+  // Scale to unit diagonal before inverting: in counts the baseline is ~1e9 times the
+  // slope, and the unscaled matrix loses all precision
+  {
+    double dg[5];
+    for (j=0;j<5;j++) dg[j] = (jtj[j][j] > 0) ? sqrt(jtj[j][j]) : 1;
+    for (j=0;j<5;j++) for (k=0;k<5;k++) jtj[j][k] /= dg[j]*dg[k];
+    if (invertMatrix(jtj,5))
+      for (j=0;j<5;j++) err[j] = (*rms)*sqrt(fabs(jtj[j][j]))/dg[j];
+    else
+      for (j=0;j<5;j++) err[j] = NAN;
+  }
   free(px); free(py); free(tmp);
-  return (status.info >= 0 && par[0] > 0 && par[2] > 0.1*fwhm0 && par[2] < 5*fwhm0);
+  // A usable fit has the beam detected (peak > 2 sigma) and a determined width
+  return (status.info >= 0 && par[0] > 0 && par[2] > 0.1*fwhm0 && par[2] < 5*fwhm0 &&
+	  isfinite(err[0]) && par[0] > 2*err[0] && isfinite(err[2]) && err[2] < par[2]);
 }
 
 void out2(FILE *f1,FILE *f2,const char *fmt,...)
