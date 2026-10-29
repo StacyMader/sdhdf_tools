@@ -83,7 +83,8 @@ void help()
   printf("per-dump system temperature recorded in\n");
   printf("RPFITS (legacy_tsys, from rpfits2sdhdf) is used if present; otherwise the level stays in counts\n");
   printf("and no efficiencies are given. A file holding several scans (e.g. an RPFITS RA and Dec scan)\n");
-  printf("is split into its scans; EW and NS scans in the same file are paired with each other.\n");
+  printf("is split into its scans; EW and NS scans in the same file are paired with each other, and\n");
+  printf("scans in different files only with one observed within 30 minutes.\n");
   printf("\nJupiter or Venus (source name): S is the disk's total flux from Tb and the angular diameter at the scan\n");
   printf("time (DE436); the gain and efficiencies use the point-source equivalent S K, K = (1-exp(-x^2))/x^2,\n");
   printf("x^2 = ln2 (disk/beam)^2 with the beam 1.22 lambda/D_ill (D_ill = 54.5 m above 8 GHz, else 64 m),\n");
@@ -776,6 +777,9 @@ int main(int argc,char *argv[])
 	  double lambda,S,omega,kF=1,disk=0,sTot=-1,gain[2]={0,0},etaMB[2]={0,0};
 	  if (!scan[j].ns || fabs(scan[j].freq-scan[i].freq) > 1.0) continue;
 	  if (sameFile && strcmp(scan[j].fname,scan[i].fname)!=0) continue;
+	  // Scans in different files: only a pair observed together (within 30 min), not every
+	  // EW with every NS of the same band (e.g. UWL calibrators over many days)
+	  if (fabs(scan[i].mjd-scan[j].mjd) > 30.0/1440.0) continue;
 	  lambda = SPEED_LIGHT/(scan[i].freq*1e6);
 	  if (fluxSet > 0)
 	    S = fluxSet;
