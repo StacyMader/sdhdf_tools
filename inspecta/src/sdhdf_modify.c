@@ -36,6 +36,8 @@
 #include <string.h>
 #include <math.h>
 #include "inspecta.h"
+
+#define SINC_A 8  // Lanczos kernel half-width (channels) for -lsr_regrid_sinc
 #include "hdf5.h"
 #include "TKfit.h"
 #include <libgen.h>
@@ -48,7 +50,7 @@
 // type = 1 = time averaging, param1 = number of dumps to average, param2 = 1 = sum, = 2 = average
 // type = 2 = frequency averaging, param2 = number of channels to average, param2 = 1 = sum, = 2 = average
 // type = 3 = polarisation sum (AA + BB)  if param1 = 1, or average (AA+BB)/2 is param1 = 2
-// type = 4 = convert to bary (param1 = 1) or lsr (param1 = 2) with (param2 = 2: linear interpolation, param2 = 3: nearest channel) or without (param2 = 1) regridding
+// type = 4 = convert to bary (param1 = 1) or lsr (param1 = 2) with (param2 = 2: linear interpolation, param2 = 3: nearest channel, param2 = 4: windowed sinc) or without (param2 = 1) regridding
 typedef struct commandStruct {
   int type;
   float param1;
@@ -100,6 +102,7 @@ void help()
   printf("-bary_noregrid    Convert frequency axis to the barycentre\n");
   printf("-bary_regrid      Convert frequency axis to the barycentre and regrid back to the original frequency axis\n");
   printf("-bary_regrid_nearest As -bary_regrid, but shift by the nearest whole channel (no interpolation)\n");
+  printf("-bary_regrid_sinc As -bary_regrid, but with band-limited interpolation (see -lsr_regrid_sinc)\n");
   printf("-cal              Process the noise source, not the astronomy data\n");
   printf("-e <ext>          Use output file extension <ext>\n");
   printf("-F or -Fsum       Completely sum frequency channels\n");
@@ -111,6 +114,8 @@ void help()
   printf("                  (linear interpolation: correlates adjacent channels and smooths narrow lines)\n");
   printf("-lsr_regrid_nearest As -lsr_regrid, but shift by the nearest whole channel (no interpolation,\n");
   printf("                  channel noise stays independent; alignment error <= half a channel)\n");
+  printf("-lsr_regrid_sinc  As -lsr_regrid, but with band-limited (Lanczos, a = %d) interpolation: narrow lines are\n",SINC_A);
+  printf("                  not smeared and adjacent channels stay almost independent. Flags spread by %d channels\n",SINC_A);
   printf("-p1 or -p1_sum    Summation of P0 and P1\n");
   printf("-p1_av            (P0+P1)/2 \n");
   printf("-singleFreqAxis   Only write out a single frequency dimension (nchan) instead of (ndump x nchan)\n");
@@ -203,6 +208,10 @@ int main(int argc,char *argv[])
 	{commands[nCommands].type=4; commands[nCommands].param1 = 2; commands[nCommands++].param2 = 3;}
       else if (strcmp(argv[i],"-bary_regrid_nearest")==0)
 	{commands[nCommands].type=4; commands[nCommands].param1 = 1; commands[nCommands++].param2 = 3;}
+      else if (strcmp(argv[i],"-lsr_regrid_sinc")==0)
+	{commands[nCommands].type=4; commands[nCommands].param1 = 2; commands[nCommands++].param2 = 4;}
+      else if (strcmp(argv[i],"-bary_regrid_sinc")==0)
+	{commands[nCommands].type=4; commands[nCommands].param1 = 1; commands[nCommands++].param2 = 4;}
       else if (strcasecmp(argv[i],"-showVel")==0)
 	showVel=1;
       else if (strcasecmp(argv[i],"-mjdHack")==0)
@@ -936,6 +945,40 @@ void changeFrequencyAxis(dataStruct *in,dataStruct *out,int bary_lsr,int regrid,
 		      for (kk=0;kk<in->npol;kk++)
 			out->data[(long int)i*(long int)out->nchan*(long int)out->npol + (long int)kk*(long int)out->nchan + (long int)j] = 0;
 		      out->wt[o1] = 0; out->flag[o1] = 1;
+		    }
+		  continue;
+		}
+	      if (regrid == 4) // Lanczos (windowed sinc) interpolation: out[j] = in(j + deltaI + fracDeltaI)
+		{
+		  long int o1 = (long int)i*(long int)out->nchan + j;
+		  long int s0 = j + deltaI;
+		  double lw[2*SINC_A],sw=0,x;
+		  int bad = (s0-SINC_A+1 < 0 || s0+SINC_A >= in->nchan);
+		  for (kk=0;kk<2*SINC_A && !bad;kk++)
+		    {
+		      x = (kk-SINC_A+1) - fracDeltaI;
+		      lw[kk] = (fabs(x) < 1e-12) ? 1.0 : SINC_A*sin(M_PI*x)*sin(M_PI*x/SINC_A)/(M_PI*M_PI*x*x);
+		      sw += lw[kk];
+		      if (in->flag[(long int)i*(long int)in->nchan + s0-SINC_A+1+kk]) bad = 1; // flagged values would leak in
+		    }
+		  if (bad) // Off the band edge or next to flagged data
+		    {
+		      for (kk=0;kk<in->npol;kk++)
+			out->data[(long int)i*(long int)out->nchan*(long int)out->npol + (long int)kk*(long int)out->nchan + (long int)j] = 0;
+		      out->wt[o1] = 0; out->flag[o1] = 1;
+		      continue;
+		    }
+		  out->wt[o1] = 0;
+		  for (kk=0;kk<2*SINC_A;kk++)
+		    out->wt[o1] += lw[kk]/sw*in->wt[(long int)i*(long int)in->nchan + s0-SINC_A+1+kk];
+		  out->flag[o1] = 0;
+		  for (kk=0;kk<in->npol;kk++)
+		    {
+		      double sum=0;
+		      float *src = in->data + (long int)i*(long int)in->nchan*(long int)in->npol + (long int)kk*(long int)in->nchan + s0-SINC_A+1;
+		      int m;
+		      for (m=0;m<2*SINC_A;m++) sum += lw[m]/sw*src[m];
+		      out->data[(long int)i*(long int)out->nchan*(long int)out->npol + (long int)kk*(long int)out->nchan + (long int)j] = sum;
 		    }
 		  continue;
 		}
