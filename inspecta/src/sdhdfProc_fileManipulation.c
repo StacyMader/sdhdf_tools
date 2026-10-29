@@ -585,7 +585,7 @@ void sdhdf_loadBandData(sdhdf_fileStruct *inFile,int beam,int band,int type)
       
       sprintf(dataName,"%s/%s/calibrator_data/cal_frequency",beamLabel,inFile->beam[beam].bandHeader[band].label);      
       if (sdhdf_checkGroupExists(inFile,dataName)==0)
-	{printf("Using cal_frequency to determine the noise source frequency information\n"); calName=1;}
+	calName=1;
       else
 	{sprintf(dataName,"%s/%s/calibrator_data/frequency",beamLabel,inFile->beam[beam].bandHeader[band].label); calName=2;}
       dataset_id   = H5Dopen2(inFile->fileID,dataName,H5P_DEFAULT);

@@ -58,7 +58,10 @@ void help()
   printf("\nCommand line arguments:\n\n");
   printf("-h                This help\n");
   printf("-fr <f0> <f1>     Average channels between f0 and f1 MHz (default: the central 90%% of each band)\n");
-  printf("-flux <Jy>        Source flux density (default: the 1934-638/0407-658 model at the band centre).\n");
+  printf("-sb <n>[,<n>...]  Only the n-th band(s) in each file, counting from 0 (repeatable)\n");
+  printf("-flux <Jy>        Source flux density, the same for every band (use with one band, or with -fr).\n");
+  printf("                  Default: the 1934-638/0407-658 (or planet) model at each band's centre, the\n");
+  printf("                  centre of its averaged channels; each sub-band is fitted separately.\n");
   printf("                  Needed for the gain, efficiencies and SEFD\n");
   printf("-diameter <m>     Telescope diameter for the efficiencies (default 64)\n");
   printf("-tb <K>           Planet (Jupiter, Venus) disk brightness temperature. Default only for Jupiter:\n");
@@ -430,6 +433,7 @@ int main(int argc,char *argv[])
   int i,j,k,b,p,d;
   char fname[MAX_FILES][MAX_STRLEN];
   int nFiles=0,nScan=0,allDumps=0,displayPlot=0;
+  int sbList[64],nSb=0;
   double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0,tbSet=-1;
   char outName[MAX_STRLEN]="",csvName[MAX_STRLEN]="",csvTmbName[MAX_STRLEN]="";
   FILE *fout=NULL,*fcsv=NULL,*fcsvTmb=NULL;
@@ -446,6 +450,11 @@ int main(int argc,char *argv[])
     {
       if (strcmp(argv[i],"-h")==0) help();
       else if (strcmp(argv[i],"-fr")==0) {sscanf(argv[++i],"%lf",&fr0); sscanf(argv[++i],"%lf",&fr1);}
+      else if (strcmp(argv[i],"-sb")==0)
+	{
+	  char *tok = strtok(argv[++i],",");
+	  for (;tok && nSb < 64;tok = strtok(NULL,",")) sbList[nSb++] = atoi(tok);
+	}
       else if (strcmp(argv[i],"-flux")==0) sscanf(argv[++i],"%lf",&fluxSet);
       else if (strcmp(argv[i],"-diameter")==0) sscanf(argv[++i],"%lf",&diameter);
       else if (strcasecmp(argv[i],"-allDumps")==0) allDumps=1;
@@ -550,6 +559,12 @@ int main(int argc,char *argv[])
 
 	      // Channel range: frequencies are taken from the band header (low to high)
 	      lo = fmin(bh->f0,bh->f1); hi = fmax(bh->f0,bh->f1); dfch = (hi-lo)/nchan;
+	      if (nSb > 0)
+		{
+		  int want=0;
+		  for (k=0;k<nSb;k++) if (sbList[k]==i) want=1;
+		  if (!want) continue;
+		}
 	      if (fr0 > 0)
 		{
 		  if (fr1 < lo || fr0 > hi) continue; // range not in this band
@@ -595,6 +610,7 @@ int main(int argc,char *argv[])
 		    {
 		      float *on  = (p==0) ? inFile->beam[b].bandData[i].cal_on_data.pol1 : inFile->beam[b].bandData[i].cal_on_data.pol2;
 		      float *off = (p==0) ? inFile->beam[b].bandData[i].cal_off_data.pol1 : inFile->beam[b].bandData[i].cal_off_data.pol2;
+		      int nIn=0;
 		      m=0;
 		      for (k=0;k<nc;k++)
 			{
@@ -606,12 +622,20 @@ int main(int argc,char *argv[])
 			  it = (int)floor((f-tcal[0].freq)/(tcal[1].freq-tcal[0].freq)+0.5);
 			  if (it < 0 || it >= nTcal) continue;
 			  t = tcal[it].scalAA + tcal[it].scalBB;
+			  nIn++;
 			  if (sd > 0 && t > 0) {dc[m] = sd/ndc; tc[m] = t; m++;}
 			}
-		      if (m > 0) {double dm = medianD(dc,m), tm = medianD(tc,m); kPerCount[p] = tm/dm; haveCal=1;}
+		      // The step must be positive in most channels: otherwise (e.g. 704-832 MHz in some
+		      // 2025 files, where cal on - off is negative throughout) the few positive channels
+		      // are noise and would give an arbitrary scale
+		      if (m > 0 && 2*m < nIn)
+			printf("WARNING: %s %s %s: noise source step positive in only %d of %d channels - not used\n",
+			       fname[j],bh->label,(p==0) ? "AA" : "BB",m,nIn);
+		      else if (m > 0) {double dm = medianD(dc,m), tm = medianD(tc,m); kPerCount[p] = tm/dm; haveCal++;}
 		    }
 		  free(dc); free(tc);
-		  if (haveCal==0) kPerCount[0]=kPerCount[1]=1;
+		  // Both receptors or neither: the band is then in K, or stays in counts
+		  if (haveCal < 2) {kPerCount[0]=kPerCount[1]=1; haveCal=0;} else haveCal=1;
 		}
 
 	      // No noise source: scale by the system temperature recorded in RPFITS, as pyspot does,
