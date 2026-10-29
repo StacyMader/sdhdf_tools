@@ -727,7 +727,8 @@ int main(int argc, char **argv)
            * antenna-0 pseudo-record) or MJD isn't known (need it for LST). */
           /* Parkes multibeam RPFITS (the convention livedata reads): each
            * spectrum record's u and v hold the J2000 RA and Dec (radians) of
-           * the pointing at that record's UT, and w the UT itself. Checked
+           * the pointing at that record's UT, and w the UT itself (to float
+           * rounding: 6444.000977 for 6444). Checked
            * 2026-10-29 against the TCS deskmon log for the RCrA/13mm
            * mms13_otf rasters: equal to 0.003' rms at zero time offset. Use
            * them when present. The Az/El fallback below is NOT a substitute
@@ -735,7 +736,7 @@ int main(int argc, char **argv)
            * values, which include the pointing model, so the RA/Dec derived
            * from them were 30-55 s of RA off (differently for each raster;
            * the H2O maser in MMS13 appeared 6' apart in two rasters). */
-          int haveUV = (w == ut && u >= 0.0f && u < 2.0f*M_PI && fabsf(v) <= 0.5f*M_PI &&
+          int haveUV = (fabsf(w - ut) < 0.5f && u >= 0.0f && u < 2.0f*M_PI && fabsf(v) <= 0.5f*M_PI &&
                         !(u == 0.0f && v == 0.0f));
           if (haveUV) {
             p->raDeg  = u * R2D;
