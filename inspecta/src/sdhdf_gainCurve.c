@@ -29,6 +29,23 @@
 float getMinMax2(float *in1,float *in2,int n,float *miny,float *maxy);
 float getMinMax1(float *in1,int n,float *miny,float *maxy);
 
+void help()
+{
+  printf("sdhdf_gainCurve: system temperature of each band against elevation, from the noise\n");
+  printf("source data of many files (a gain/Tsys curve); plots to gainCurve.ps.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("\n");
+  printf("Input files are given on the command line.\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_gainCurve uwl_*.hdf\n");
+  exit(1);
+}
+
 int main(int argc,char *argv[])
 {
   int   i,j,k,b,l;
@@ -89,6 +106,8 @@ int main(int argc,char *argv[])
     npts[i] = 0;
   
   
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {
       strcpy(fname,argv[i]);

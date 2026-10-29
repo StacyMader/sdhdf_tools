@@ -36,8 +36,23 @@
 
 void loadBaselineRegions(char *fname, float *baselineX1,float *baselineX2,int *nBaseline);
 
+void help()
+{
+  printf("sdhdf_processBWS: spectral-line processing of the Baade's Window survey (project\n");
+  printf("specific). Reads the line-free regions from cleanRegions.dat in the working directory.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("\n");
+  printf("Input files are given on the command line.\n");
+  exit(1);
+}
+
 int main(int argc,char *argv[])
 {
+  if (argc==1) help();
+  for (int a=1;a<argc;a++) if (strcmp(argv[a],"-h")==0) help();
   int        i,j,k,l,ii,kk;
   char       fname[MAX_FILES][64];
   sdhdf_fileStruct *inFile;

@@ -40,6 +40,28 @@
 
 double haversine(double centre_long,double centre_lat,double src_long,double src_lat);
 
+void help()
+{
+  printf("sdhdf_weightSpectra: spectrum at a sky position from scanning or multi-beam data: every\n");
+  printf("dump of the input files is weighted by a Gaussian beam (FWHM 1.22 lambda/D) centred on the\n");
+  printf("position, and the weighted mean is written as text.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("-ra <deg>         Right ascension of the position (J2000, degrees)\n");
+  printf("-dec <deg>        Declination of the position (J2000, degrees)\n");
+  printf("-band <n>         Band number (default 0)\n");
+  printf("-o <file>         Output text file (default weightedSpectrum.dat)\n");
+  printf("\n");
+  printf("Input files are given on the command line.\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_weightSpectra -ra 285.48 -dec -36.96 -band 2 scan*.hdf\n");
+  exit(1);
+}
+
 int main(int argc,char *argv[])
 {
   int        i,j,k,l,ii,jj,kk;
@@ -107,6 +129,8 @@ int main(int argc,char *argv[])
   sdhdf_initialiseFile(inFile);
  
   inFiles=0;
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {
       if (strcmp(argv[i],"-ra")==0)

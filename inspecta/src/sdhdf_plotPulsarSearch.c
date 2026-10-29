@@ -43,6 +43,17 @@ void pfits_bytesToFloats(int samplesperbyte,int n,unsigned char *cVals,float *ou
 
 void help()
 {
+  printf("sdhdf_plotPulsarSearch: plots pulsar search-mode data from an SDHDF file.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("-f <file>         Input file\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_plotPulsarSearch -f search.hdf\n");
+  exit(1);
 }
 
 
@@ -84,6 +95,8 @@ int main(int argc,char *argv[])
   sdhdf_initialiseFile(inFile);
   
 
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {
       if (strcmp(argv[i],"-f")==0)

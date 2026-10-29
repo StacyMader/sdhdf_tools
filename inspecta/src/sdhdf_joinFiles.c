@@ -36,8 +36,20 @@
 
 void help()
 {
-  printf("sdhdf_joinFiles: routine to join sdhdf files together\n");
-  
+  printf("sdhdf_joinFiles: combines files into a single file, changing only the metadata (no data\n");
+  printf("tables are rewritten).\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("-o <file>         Output file (default join.hdf)\n");
+  printf("\n");
+  printf("Input files are given on the command line.\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_joinFiles -o joined.hdf in1.hdf in2.hdf\n");
+  exit(1);
 }
 
 int main(int argc,char *argv[])
@@ -72,6 +84,8 @@ int main(int argc,char *argv[])
   char tempStr[1024];
   
   sdhdf_storeArguments(args,MAX_ARGLEN,argc,argv);
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {
       if (strcmp(argv[i],"-o")==0)

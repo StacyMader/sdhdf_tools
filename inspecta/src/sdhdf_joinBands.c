@@ -40,8 +40,20 @@
 
 void help()
 {
-  printf("sdhdf_join: routine to join sdhdf files together\n");
-  
+  printf("sdhdf_joinBands: joins one band recorded in separate time chunks (one file each) into\n");
+  printf("one file, appending the spectral dumps in the order of the input files.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("-o <file>         Output file (default join.hdf)\n");
+  printf("\n");
+  printf("Input files are given on the command line.\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_joinBands -o joined.hdf chunk1.hdf chunk2.hdf chunk3.hdf\n");
+  exit(1);
 }
 
 int main(int argc,char *argv[])
@@ -71,6 +83,8 @@ int main(int argc,char *argv[])
   char args[MAX_ARGLEN]="";
   
   sdhdf_storeArguments(args,MAX_ARGLEN,argc,argv);
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {
       if (strcmp(argv[i],"-o")==0)

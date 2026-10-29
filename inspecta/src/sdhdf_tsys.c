@@ -33,8 +33,19 @@
 
 void help()
 {
-  printf("sdhdf_tsys\n");
-  printf("Provides ways to visualise the system temperature variations\n");
+  printf("sdhdf_tsys: visualises the system temperature from the noise source data, per sub-band.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("-sb <n>, -b <n>   Sub-band number (default 0)\n");
+  printf("\n");
+  printf("Input files are given on the command line.\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_tsys -sb 2 uwl_*.hdf\n");
+  exit(1);
 }
 
 
@@ -62,12 +73,14 @@ int main(int argc,char *argv[])
 
   sdhdf_initialiseFile(inFile);
     
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {      
       if (strcmp(argv[i],"-sb")==0 || strcmp(argv[i],"-b")==0)
 	sscanf(argv[++i],"%d",&iband);
       else
-  	strcpy(fname[nFiles++],argv[++i]);	
+  	strcpy(fname[nFiles++],argv[i]);	
     }
   printf("Number of input files = %d\n",nFiles);
 

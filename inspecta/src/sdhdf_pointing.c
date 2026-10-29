@@ -51,6 +51,29 @@ void fitBeam(sdhdf_scanResult scan,int npts,int pol,modelFitStruct *model);
 void plotModel(modelFitStruct model,float minx,float maxx);
 void initialiseModel(modelFitStruct *pol1,modelFitStruct *pol2, sdhdf_fileStruct *file,int ibeam,int iband);
 
+void help()
+{
+  printf("sdhdf_pointing: pointing offsets, beam widths and efficiencies from four scans across a\n");
+  printf("source: RA forward and backward, Dec forward and backward.\n");
+  printf("\n");
+  printf("Command line arguments:\n");
+  printf("\n");
+  printf("-h                This help\n");
+  printf("-raf <file>       RA scan, forward\n");
+  printf("-rab <file>       RA scan, backward\n");
+  printf("-decf <file>      Dec scan, forward\n");
+  printf("-decb <file>      Dec scan, backward\n");
+  printf("-beam <n>         Beam number (default 0)\n");
+  printf("-i                Interactive plots\n");
+  printf("\n");
+  printf("See also sdhdf_beamFit (any number of cross scans, Jy/K and 1/eta_MB tables).\n");
+  printf("\n");
+  printf("Example:\n");
+  printf("\n");
+  printf("sdhdf_pointing -raf raf.hdf -rab rab.hdf -decf decf.hdf -decb decb.hdf\n");
+  exit(1);
+}
+
 int main(int argc,char *argv[])
 {
   int i,j,k,band,pol,scan,zoom;
@@ -116,6 +139,8 @@ int main(int argc,char *argv[])
   float gain_dpfu[MAX_BANDS];
 
   
+  if (argc==1) help();
+  for (i=1;i<argc;i++) if (strcmp(argv[i],"-h")==0) help();
   for (i=1;i<argc;i++)
     {
       if (strcmp(argv[i],"-beam")==0)
