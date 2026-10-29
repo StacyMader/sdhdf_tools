@@ -68,6 +68,9 @@ void help()
   printf("                  136/140/142 K at 22.0/23.7/24.0 GHz, interpolated, held constant outside\n");
   printf("-csv <file>       Write the Jy/K factors (1/gain per pol) as a CSV for sdhdf_fluxScale\n");
   printf("-csvTmb <file>    Write 1/eta_MB per pol (T_A -> T_MB) as a CSV for sdhdf_fluxScale -unit K\n");
+  printf("-beamLD <x>       Main beam for eta_MB: FWHM = x lambda/D in both directions, instead of the fitted\n");
+  printf("                  (disk-deconvolved) widths of each scan pair. Use when the scans are too coarsely\n");
+  printf("                  sampled for a reliable width per epoch (e.g. the median of all the fits)\n");
   printf("-allDumps         Fit every dump (default: only dumps with FSTAT 2 or 3, ramping/scanning, if recorded)\n");
   printf("-o <file>         Also write the results to this file\n");
   printf("-noPersistentRFI  Do not exclude the channels in the runtime persistent RFI list\n");
@@ -434,7 +437,7 @@ int main(int argc,char *argv[])
   char fname[MAX_FILES][MAX_STRLEN];
   int nFiles=0,nScan=0,allDumps=0,displayPlot=0;
   int sbList[64],nSb=0;
-  double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0,tbSet=-1;
+  double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0,tbSet=-1,beamLD=-1;
   char outName[MAX_STRLEN]="",csvName[MAX_STRLEN]="",csvTmbName[MAX_STRLEN]="";
   FILE *fout=NULL,*fcsv=NULL,*fcsvTmb=NULL;
   sdhdf_fileStruct *inFile;
@@ -460,6 +463,7 @@ int main(int argc,char *argv[])
       else if (strcasecmp(argv[i],"-allDumps")==0) allDumps=1;
       else if (strcasecmp(argv[i],"-noPersistentRFI")==0) useRFI=0;
       else if (strcmp(argv[i],"-o")==0) strcpy(outName,argv[++i]);
+      else if (strcmp(argv[i],"-beamLD")==0) sscanf(argv[++i],"%lf",&beamLD);
       else if (strcmp(argv[i],"-tb")==0) sscanf(argv[++i],"%lf",&tbSet);
       else if (strcmp(argv[i],"-csv")==0) strcpy(csvName,argv[++i]);
       else if (strcmp(argv[i],"-csvTmb")==0) strcpy(csvTmbName,argv[++i]);
@@ -805,6 +809,7 @@ int main(int argc,char *argv[])
 	      dk2 = 0.5*M_LN2*pow(disk/60.0,2);
 	      bEW = (ew[2]*ew[2] > dk2) ? sqrt(ew[2]*ew[2]-dk2) : ew[2];
 	      bNS = (ns[2]*ns[2] > dk2) ? sqrt(ns[2]*ns[2]-dk2) : ns[2];
+	      if (beamLD > 0) bEW = bNS = beamLD*lambda/diameter*180.0/M_PI*60.0;
 	      omega = 1.133*(bEW/60.0*M_PI/180.0)*(bNS/60.0*M_PI/180.0);
 	      out2(stdout,fout,"%.3f %s %.3f %.3f %.3f %.1f %.1f %.4g %.4g",scan[i].freq,(p==0) ? "AA" : "BB",ew[2],ns[2],
 		   0.5*(ew[2]+ns[2])/(lambda/diameter*180.0/M_PI*60.0),ew[1]*60.0,ns[1]*60.0,tPeak,tsys);
