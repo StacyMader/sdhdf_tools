@@ -725,7 +725,27 @@ int main(int argc, char **argv)
            * correct, not just an OTF special case. Falls back to
            * su_ra/su_dec when Az/El isn't available (older files with no
            * antenna-0 pseudo-record) or MJD isn't known (need it for LST). */
-          if (haveSiteMet && haveMjd0) {
+          /* Parkes multibeam RPFITS (the convention livedata reads): each
+           * spectrum record's u and v hold the J2000 RA and Dec (radians) of
+           * the pointing at that record's UT, and w the UT itself. Checked
+           * 2026-10-29 against the TCS deskmon log for the RCrA/13mm
+           * mms13_otf rasters: equal to 0.003' rms at zero time offset. Use
+           * them when present. The Az/El fallback below is NOT a substitute
+           * for scanning data: the syscal Az/El are the mount's encoder
+           * values, which include the pointing model, so the RA/Dec derived
+           * from them were 30-55 s of RA off (differently for each raster;
+           * the H2O maser in MMS13 appeared 6' apart in two rasters). */
+          int haveUV = (w == ut && u >= 0.0f && u < 2.0f*M_PI && fabsf(v) <= 0.5f*M_PI &&
+                        !(u == 0.0f && v == 0.0f));
+          if (haveUV) {
+            p->raDeg  = u * R2D;
+            p->decDeg = v * R2D;
+            if (haveMjd0) {
+              double ha = gmstDeg(fullMjd) + obsLonDeg - p->raDeg;
+              p->hourAngle = fmod(ha + 540.0, 360.0) - 180.0;   /* wrap to [-180,180) */
+            }
+            havePosition = 1;
+          } else if (haveSiteMet && haveMjd0) {
             double lstDeg = fmod(gmstDeg(fullMjd) + obsLonDeg + 360.0, 360.0);
             double appRaDeg, appDecDeg;
             azElToRaDec((double)az, (double)el, obsLatDeg, lstDeg,
