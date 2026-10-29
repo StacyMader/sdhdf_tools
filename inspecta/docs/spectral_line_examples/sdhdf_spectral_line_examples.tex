@@ -1,0 +1,416 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{codebg},frame=none,
+  breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,
+  commentstyle=\color{gray!70!black},language=bash,xleftmargin=0.5em,framexleftmargin=0.5em}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\out}[1]{\begingroup\footnotesize\verbatiminput{#1}\endgroup}
+
+\title{SDHDF spectral line processing:\\ worked examples with INSPECTA}
+\author{Version 2.0, October 2026\\[2pt]
+\small Revises G.~Hobbs, \emph{SDHDF spectral line processing} v0.9 (December 2019)}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+%======================================================================
+\section{About this document}
+
+The 2019 document introduced the SDHDF tools with use cases on Parkes UWL data
+(G351.417+0.645, Cen~A, 3C~273). Several of its steps were marked
+``not implemented yet''. This version replaces those use cases with worked examples that
+run end to end with the current INSPECTA. Each example has a script in
+\cmd{inspecta/docs/spectral\_line\_examples/scripts/}; the commands shown here are read from
+those scripts, and the numbers and figures are their output.
+
+The examples use two kinds of data:
+\begin{itemize}
+\item \textbf{SDHDF} recorded by the UWL receiver: P798 (Musca), session 2022-10-18, Medusa
+  backend, SDHDF v2.8. Files have 262\,144 channels per 128-MHz sub-band and are
+  3--6\,GB each.
+\item \textbf{RPFITS} from the older Parkes backends, converted to SDHDF v4.0 with
+  \cmd{rpfits2sdhdf}: P706 (R~CrA), 13\,mm receiver with DFB3, March--April 2010.
+\end{itemize}
+After conversion the same tools process both. Table~\ref{tab:usecases} maps the 2019 use
+cases onto the examples.
+
+\begin{table}[h]
+\centering\small
+\caption{2019 use cases and the examples that now cover them.}\label{tab:usecases}
+\begin{tabular}{p{5.2cm}p{5.6cm}p{3.6cm}}
+\toprule
+2019 use case & SDHDF (UWL) & RPFITS \\
+\midrule
+Inspecting files & Example 1 & Example 1 \\
+Flux-density scale & Example 2 (PKS 1934$-$638) & Example 4 (Jupiter) \\
+1: on/off line observation, Stokes I & Example 3 (OH, CH) & Example 5 (NH$_3$) \\
+2: on/off, full Stokes & not covered (\S\ref{sec:limits}) & --- \\
+3: scan across a continuum source & Example 6 (PKS 1934$-$638) & Example 4 (Jupiter) \\
+4: HI & Example 8 & --- \\
+5: identifying spectral features & Ex. 3 (\cmd{sdhdf\_listLines}, line fits) & Example 5 \\
+6: mapping & --- (no UWL map data in hand) & Example 7 (H$_2$O maser) \\
+7: rise-to-set observations of 1934 & not covered & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Setting up}
+
+\subsection{Software}
+INSPECTA is built with the usual \cmd{./bootstrap; ./configure; make} in
+\cmd{inspecta/}. The examples use these tools (and the standard ones from 2019, such as
+\cmd{sdhdf\_describe}, \cmd{sdhdf\_modify} and \cmd{sdhdf\_extractBand}):
+
+\begin{center}\small
+\begin{tabular}{ll}
+\toprule
+Tool & Purpose \\
+\midrule
+\cmd{rpfits2sdhdf} & convert RPFITS (Multibeam, 13\,mm, 10/50\,cm, \ldots) to SDHDF v4.0 \\
+\cmd{sdhdf\_autoFlag -persistent} & flag known persistent RFI \\
+\cmd{sdhdf\_calibrate} & noise-source calibration to Jy (\cmd{-fluxcal}) or K (\cmd{-tcal}) \\
+\cmd{sdhdf\_fetchFluxcal} & download the published Parkes \cmd{.fluxcal} tables \\
+\cmd{sdhdf\_primaryFluxCal} & make a \cmd{.fluxcal} from ON/OFF pointings on 1934$-$638 or 0407$-$658 \\
+\cmd{sdhdf\_onoff} & ON$-$OFF (\cmd{-subtract}) or (ON$-$OFF)/OFF \\
+\cmd{sdhdf\_referenced} & per-dump (S$-$R)/R$\times T_{sys}$ for RPFITS data with reference dumps \\
+\cmd{sdhdf\_modify -lsr\_regrid\_sinc} & Doppler correction onto a fixed LSR grid \\
+\cmd{sdhdf\_sum -weight rms} & weighted mean of epochs, bands matched by frequency \\
+\cmd{sdhdf\_fitBaseline} & baseline subtraction (polynomial, arPLS, \ldots) \\
+\cmd{sdhdf\_lineFit} & Gaussian and hyperfine (NH$_3$) line fits \\
+\cmd{sdhdf\_beamFit} & cross scans: beam width, pointing, gain, efficiencies, Jy/K \\
+\cmd{sdhdf\_fluxScale} & apply a Jy/K or $1/\eta_{MB}$ table (from \cmd{sdhdf\_beamFit}) \\
+\cmd{sdhdf\_grid} (Python) & grid scanning data into FITS cubes (RA/Dec, Galactic, Az/El) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Environment}
+Every script starts by sourcing \cmd{env.sh}. Edit its data paths for your system;
+\cmd{WORK} is where all output goes.
+\lstinputlisting{scripts/env.sh}
+
+\subsection{Conventions worth knowing}
+\begin{itemize}
+\item \textbf{Output files are written next to the input file}, named
+  \cmd{<input>.<ext>.hdf}. To avoid writing into an archive, the scripts link raw files
+  into the work directory first.
+\item \textbf{Total intensity} is $I=(AA+BB)/2$. Temperatures and flux densities are on the
+  total-intensity scale; the noise source temperature is $T_{cal,AA}+T_{cal,BB}$.
+\item \textbf{UWL data before MJD 59416 (2021-07-21)} are not normalised by the number of
+  hits: astronomy and noise-source spectra are on different scales, and noise-source
+  calibration of these files is not valid.
+\item \textbf{UWL data from the Apollo backend (from 2025-04-06)} record
+  \cmd{CAL\_DUTY\_CYCLE} = 0.139 while the noise source runs at 50\%, so the stored
+  noise-source OFF spectrum contains part of the ON signal. INSPECTA corrects this when it
+  loads the file and prints a NOTE; spectra in K or Jy would otherwise be $\sim$1.7$\times$
+  too high.
+\item The published Parkes flux-calibration tables cover 2020-07 onwards. They are fetched
+  with \cmd{sdhdf\_fetchFluxcal}, and \cmd{sdhdf\_calibrate -fluxcal nearest} picks the
+  table nearest in time.
+\end{itemize}
+
+%======================================================================
+\section{Example 1: inspecting files, and converting RPFITS}
+
+\lstinputlisting[firstline=7]{scripts/ex01_inspect.sh}
+
+\cmd{sdhdf\_describe} gives the same view of both formats. The UWL file has five
+sub-bands of 262\,144 channels, 4 polarisation products and 183 dumps of 0.98\,s. The
+converted RPFITS file has two IFs of 8193 channels, 2 polarisations and 120 dumps of 8\,s;
+\cmd{SDHDF} version 4.0 is the converter's output format.
+\begin{lstlisting}[language={}]
+uwl_221018_001021.hdf   2022-10-18-00:10:21  2.8  P798  g300.85-8.89  Parkes  UWL  5  AABBCRCI  ON  179.9
+ [Band] 000 band_SB0     704.00   832.00 262144   0.983    4    183   179.896
+ [Band] 001 band_SB1    1344.00  1472.00 262144   0.983    4    183   179.896
+ ...
+13mm_100402_234228.hdf  2010-04-02T23:42:28  4.0  P706  P706_N_MMS10_R  Parkes  13mm  2  AABB  960.0
+ [Band] 000 band_SB0   23642.02 23897.98 8193     8.000    2    120   960.000
+ [Band] 001 band_SB1   24108.00 24172.00 8193     8.000    2    120   960.000
+\end{lstlisting}
+\cmd{-dump} lists the time, position (RA/Dec, Az/El, $l$/$b$) of every dump and
+\cmd{-history} the processing applied so far. For RPFITS, \cmd{rpfits2sdhdf} keeps the
+per-dump observation type (signal/reference) and system temperature in
+\cmd{legacy\_obstype} and \cmd{legacy\_tsys}, and flags dumps the backend marked bad. It
+needs \cmd{RECEIVER\_CONFIG\_CSV} to put the spectra on the system-temperature scale.
+
+%======================================================================
+\section{Example 2 (SDHDF): flux-density scale from PKS 1934$-$638}
+
+The UWL noise source is calibrated in Jy by observing PKS~1934$-$638 ON and OFF source,
+with the noise source switching. \cmd{sdhdf\_primaryFluxCal} writes the noise-source flux
+density $S_{cal}(f)$ per polarisation in the same format as the published Parkes tables,
+so \cmd{sdhdf\_calibrate} can use it in their place.
+
+\lstinputlisting[firstline=8]{scripts/ex02_fluxcal_uwl.sh}
+
+\begin{lstlisting}[language={}]
+# own: uwl_221018_033825.fluxcal   published: uwl_221016_173757.cf.fluxcal (-1.4 d)
+# sub-band(MHz)  nchan  S_cal own AA BB (Jy)  published AA BB (Jy)  ratio own/published
+  704-832      72    1.369  1.317         1.295  1.295          1.091
+ 1344-1472    128    1.445  1.443         1.392  1.425          1.024
+ 1600-1728    127    1.485  1.491         1.421  1.437          1.048
+ 3136-3264    128    1.079  1.105         0.928  0.995          1.129
+ 3264-3392    128    1.058  1.092         0.915  0.996          1.123
+\end{lstlisting}
+
+The session's own solution agrees with the published table of two days earlier to 2--5\%
+at L-band, and is 12\% higher at 3.1--3.4\,GHz (Fig.~\ref{fig:fluxcal}). Only 72 of the 128
+channels in 704--832\,MHz are usable: the rest are taken by mobile-phone transmissions. Which
+solution to adopt is a choice for the observer; the examples below use the session's own.
+A second source (e.g.\ 0407$-$658) can be measured against either with
+\cmd{sdhdf\_primaryFluxCal -scal}.
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/fluxcal.pdf}
+\caption{Noise-source flux density in the five P798 sub-bands: from this session's
+1934$-$638 ON/OFF pair, and the published table nearest in time.}\label{fig:fluxcal}
+\end{figure}
+
+%======================================================================
+\section{Example 3 (SDHDF): position-switched OH and CH in Jy}
+
+This replaces 2019 use case~1. The P798 field g300.85$-$8.89 was observed ten times for
+3~minutes, with a reference position (g302.13$-$8.33\_R) every 3--4 scans. The chain is: time
+average, flag persistent RFI, calibrate to Jy with Example~2's solution, subtract the
+nearest reference, Doppler correct, average, baseline, and fit.
+
+\lstinputlisting[firstline=8]{scripts/ex03_line_uwl.sh}
+
+\paragraph{Notes on the choices.}
+\begin{itemize}
+\item \cmd{sdhdf\_onoff -subtract} forms ON$-$OFF of calibrated spectra, so the result is in
+  Jy. Without \cmd{-subtract} it forms (ON$-$OFF)/OFF, in units of $T_{sys}$.
+\item \cmd{-lsr\_regrid\_sinc} interpolates with a band-limited (Lanczos, $a=8$) kernel.
+  Linear interpolation (\cmd{-lsr\_regrid}) correlates adjacent channels (lag-1
+  $\approx$0.5) and broadens lines a few channels wide by 10--20\%; the nearest-channel
+  shift (\cmd{-lsr\_regrid\_nearest}) keeps channels independent but leaves up to half a
+  channel of velocity error. Channels next to flagged data are flagged.
+\item \cmd{sdhdf\_sum -weight rms} weights each epoch and polarisation by $1/\sigma^2$
+  from the line-free ranges given, and matches bands by frequency.
+\end{itemize}
+
+\begin{lstlisting}[language={}]
+ 1667.3590       OH: Hydroxyl radical
+# file band pol comp peak err v(km/s) err FWHM(km/s) err integ(km/s) err f(MHz) rms npts unit
+g300.85.sum.oh.bl.hdf band_zoom000 I 1 0.94348 0.028 3.1541 0.01  0.6990 0.024 0.70199 0.021 1667.341458 0.0556 285 Jy
+g300.85.sum.ch.bl.hdf band_zoom000 I 1 0.45862 0.023 3.3016 0.018 0.7364 0.044 0.35948 0.019 3335.444267 0.0675 570 Jy
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/uwl_lines.pdf}
+\caption{OH 1667\,MHz and CH 3335\,MHz towards g300.85$-$8.89 (2022-10-18, 30 minutes on
+source), with the Gaussian fits.}\label{fig:uwllines}
+\end{figure}
+
+The two lines agree with the adopted P798 survey result for this field, which combines many
+sessions: OH 1667 at $v=3.142$\,km/s with FWHM 0.654\,km/s, CH 3335 at 3.297\,km/s with
+0.721\,km/s. On the antenna-temperature scale (the gain from Example~6, 0.55\,K/Jy at
+1.66\,GHz), the OH peak is 0.52\,K, against 0.517\,K in the survey.
+
+%======================================================================
+\section{Example 4 (RPFITS): cross scans of Jupiter and the 13\,mm flux scale}
+
+Older RPFITS data carry a system temperature per dump but have no noise-source table to
+calibrate against. The flux scale comes from scans across a calibrator; at 13\,mm the
+calibrator is Jupiter.
+
+\lstinputlisting[firstline=8]{scripts/ex04_beam_rpfits.sh}
+
+\cmd{sdhdf\_beamFit} splits each file into its scans at the position jumps, puts each scan
+on the K scale with the RPFITS $T_{sys}$, fits a Gaussian plus a linear baseline, and pairs
+EW with NS scans. For a planet it computes the total flux density from the disk temperature
+(Jupiter: 136--142\,K across 22--24\,GHz; \cmd{-tb} to change it) and the solid angle at the
+time of observation (DE436 ephemeris). It then applies the beam-dilution factor
+$K=(1-e^{-x^2})/x^2$, with $x^2=\ln 2\,(\theta_{disk}/\theta_{beam})^2$ (Baars et al.), and
+deconvolves the disk from the fitted widths. A fit counts only if its peak is above
+$2\sigma$ and its width is determined. On 2010-04-04 the EW pol-A scan fails (peak
+$14\pm9\times10^{8}$\,K), so that epoch has no 23.77\,GHz entry and \cmd{sdhdf\_fluxScale}
+uses the nearest other epoch.
+
+\begin{lstlisting}[language={}]
+# freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(") dDec(") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy)
+# Jupiter: disk 33.6" S_total 50.82 Jy K 0.8930 -> S 45.38 Jy (point-source equivalent)
+23769.984 AA 1.056 1.034 1.543 34.3  7.5 9.091 98.18 45.38 0.2003 0.1719 0.3278 490.16
+23769.984 BB 1.018 1.012 1.498 33.0  8.5 8.970 97.95 45.38 0.1976 0.1696 0.3032 495.61
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=0.62\textwidth]{figures/jupiter.pdf}
+\caption{Jy/K from Jupiter for the two 13\,mm IFs. The SEFD is stable at 490--620\,Jy; the
+Jy/K follows the RPFITS $T_{sys}$ of each epoch (03-31 is a low-$T_{sys}$
+epoch).}\label{fig:jupiter}
+\end{figure}
+
+\cmd{-csv} writes Jy/K per epoch, IF and polarisation, and \cmd{-csvTmb} writes
+$1/\eta_{MB}$ (K of main-beam temperature per K of antenna temperature). Both are read by
+\cmd{sdhdf\_fluxScale} in Example~5. The Jy/K and SEFD depend only on the scans. The
+efficiencies also depend on the RPFITS $T_{sys}$ being right: \cmd{rpfits2sdhdf} reads 98
+and 49\,K for the two IFs, which still needs checking against the original reduction.
+
+%======================================================================
+\section{Example 5 (RPFITS): NH$_3$ towards MMS10 in Jy and $T_{MB}$}
+
+\lstinputlisting[firstline=8]{scripts/ex05_line_rpfits.sh}
+
+Each P706 file contains its own signal and reference dumps; \cmd{sdhdf\_referenced} pairs
+them and forms $(S-R)/R\times T_{sys}$. \cmd{sdhdf\_fluxScale} then takes, for each band,
+the table row of the same receiver and frequency ($\pm$5\,MHz) nearest in time:
+\begin{lstlisting}[language={}]
+13mm_100402_234228.ref.hdf band_SB0: matched receiver='13mm' freq=23769.984 MHz epoch gap=0.1 days, factor_A=4.9925 factor_B=5.0598
+\end{lstlisting}
+
+\begin{lstlisting}[language={}]
+# Gaussian:  peak err v err FWHM err integ err
+mms10.jy.z.bl.hdf  I 1 9.4644 0.16 5.2540 0.0068 0.8797 0.018 8.8626 0.18 ... Jy
+# hyperfine NH3_11:  A err v err FWHM err tau_tot err tau_main A*tau err Tex err Tpeak integ
+mms10.jy.z.bl.hdf  I 10.685 0.35 5.2425 0.0049 0.5929 0.013 4.555 0.27 2.277 48.667 1.5 ... Jy
+# hyperfine NH3_11 + NH3_22:  A err v err FWHM err tau_tot err tau2_tot err Tex err Trot err Tkin
+mms10.jy.z.bl.hdf  I 10.747 0.28 5.2452 0.0038 0.5982 0.0095 4.471 0.2 0.3671 0.021 13.51 0.28 12.58 0.18 13.69 ... Jy
+mms10.tmb.z.bl.hdf I  6.3065 0.16 5.2440 0.0038 0.5985 0.0095 4.493 0.2 0.3689 0.021  9.065 0.16 12.58 0.18 13.68 ... K
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/nh3.pdf}
+\caption{NH$_3$(1,1) and (2,2) towards MMS10 on the main-beam temperature scale, with the
+joint hyperfine fit.}\label{fig:nh3}
+\end{figure}
+
+The hyperfine model is $A\,(1-e^{-\tau(v)})$, with $\tau(v)=\tau_{tot}\sum_i w_i\,
+\exp[-4\ln 2\,(v-v_0-\delta v_i)^2/W^2]$ and the component offsets $\delta v_i$ and
+strengths $w_i$ from \cmd{\$SDHDF\_RUNTIME/spectralLines/hyperfine/}. With \cmd{-hfs2} the
+(2,2) pattern is fitted with the same $A$, $v_0$ and $W$ (same $T_{ex}$ and filling factor)
+and its own $\tau_{tot}$. The rotational temperature follows from
+$\tau_{22}/\tau_{11}=(20/9)\,e^{-41.5/T_{rot}}$, and $T_{kin}$ from Tafalla et al.\ (2004).
+$T_{rot}=12.6\pm0.2$\,K does not depend on the flux scale. $T_{ex}$, from
+$A=J(T_{ex})-J(2.73\,\mathrm{K})$, is only meaningful on the $T_{MB}$ scale: 9.1\,K here.
+The Gaussian and the hyperfine fits match scipy and pyspeckit on the same spectra.
+
+%======================================================================
+\section{Example 6 (SDHDF): cross scans of PKS 1934$-$638 with the UWL}
+
+This replaces 2019 use case~3. On 2022-10-18 P798 scanned 1934$-$638 once in RA and once in
+Dec, recording each sub-band in its own file.
+
+\lstinputlisting[firstline=9]{scripts/ex06_beam_uwl.sh}
+
+\begin{lstlisting}[language={}]
+# freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(") dDec(") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy)
+1408.000 AA 14.586 14.619 1.277 -50.2 -12.9 9.241 22.10 14.89 0.6206 0.5327 0.7727 35.61
+1664.000 AA 12.003 12.002 1.240 -44.5 -19.2 7.879 19.42 14.17 0.5562 0.4774 0.6535 34.92
+3200.000 AA  6.492  6.467 1.288 -45.8 -20.4 4.196 18.65  8.975 0.4675 0.4013 0.5919 39.89
+3328.000 AA  6.394  6.252 1.307 -43.3 -20.1 3.491 17.07  8.641 0.4039 0.3467 0.5268 42.26
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/beam_uwl.pdf}
+\caption{Beam widths (left) and aperture and main-beam efficiencies (right) from the
+1934$-$638 cross scans. Pol A and B are both plotted.}\label{fig:beamuwl}
+\end{figure}
+
+The beam is 1.24--1.31\,$\lambda/D$ wide, the pointing is offset by about $-45''$ in RA and
+$-20''$ in Dec in every band, and the SEFD is 35--42\,Jy. The 704--832\,MHz sub-band gives
+$\eta_A>1$ and is not shown: it is covered by mobile-phone transmissions (703--748 and
+758--803\,MHz), and a cross scan there needs flagging first. \cmd{-csv} writes the Jy/K
+table, as in Example~4, for data without a usable noise source.
+
+%======================================================================
+\section{Example 7 (RPFITS): an on-the-fly map of the MMS13 H$_2$O maser}
+
+This replaces 2019 use case~6. P706 mapped MMS13 on 2010-04-03 in three rasters (two in Dec,
+one in RA). For maps every dump keeps its own position: \cmd{sdhdf\_referenced} calibrates
+each dump against the raster's reference dumps (nothing is averaged in time), and
+\cmd{sdhdf\_grid} grids the dumps into a FITS cube.
+
+\lstinputlisting[firstline=7]{scripts/ex07_map_rpfits.sh}
+
+\begin{lstlisting}[language={}]
+equatorial peak: RA 19:01:55.9 Dec -36:56:56  274.44 K
+Galactic peak:   l 359.9357 b -17.8527  243.83 K
+separation: 20.8 arcsec (pixel-quantised)
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/map_h2o.pdf}
+\caption{MMS13 H$_2$O maser: the map in the peak channel (left) and the spectrum at the
+peak pixel (right). Cells are 14.7$''$; the 13\,mm beam is about 1.1$'$.}\label{fig:map}
+\end{figure}
+
+\cmd{wcs.coord\_sys} chooses the frame: \cmd{EQUATORIAL} (default), \cmd{GALACTIC}, or
+\cmd{AZ-EL} offsets from a fixed J2000 position (set \cmd{wcs.offset\_centre}), rotated by
+each dump's parallactic angle. The peaks of the two cubes agree to 1.4 cells; they are on
+different pixel grids. \cmd{BUNIT} is taken from the data's \cmd{UNIT} attribute (K here).
+\cmd{sdhdf\_referenced} blanks channels above 50\,K by default, as a guard against bad
+dumps; the maser is brighter, so the script turns that off.
+
+%======================================================================
+\section{Example 8 (SDHDF): Galactic HI in emission}
+
+This replaces 2019 use case~4. Position switching cancels the extended Galactic HI, because it
+is in the reference position too; the survey's ON$-$OFF spectra show none. HI is measured
+here from one calibrated spectrum of the reference position. The noise source gives
+antenna temperature directly, and a cubic polynomial over $\pm$2\,MHz, with the HI
+excluded, removes the system temperature and the bandpass.
+
+\lstinputlisting[firstline=9]{scripts/ex08_hi_uwl.sh}
+
+\begin{lstlisting}[language={}]
+# file band pol comp peak err v(km/s) err FWHM(km/s) err integ(km/s) err f(MHz) rms npts unit
+... band_zoom000 I 1 34.933 0.14  1.0378 0.012  6.2879 0.032 233.81 1.2 1420.400833 0.752 1164 K
+... band_zoom000 I 2  6.7686 0.085 -6.9691 0.2  56.9065 0.99 410.01 10  1420.438769 0.752 1164 K
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=0.62\textwidth]{figures/hi.pdf}
+\caption{HI towards g302.13$-$8.33 from one 3-minute UWL spectrum (antenna temperature),
+with a two-component Gaussian fit.}\label{fig:hi}
+\end{figure}
+
+The peak is 41.5\,K. As a check, the same spectrum calibrated in Jy (Example~3's
+\cmd{.cal} file) peaks at 65.8\,Jy, which is 40.8\,K with the 0.62\,K/Jy gain from
+Example~6. A two-component Gaussian is only a description of the profile; the broad
+component also takes up any baseline error over the 120\,km/s fitted.
+
+%======================================================================
+\section{Limitations and open issues}\label{sec:limits}
+\begin{itemize}
+\item \textbf{Polarisation} (2019 use case~2) is not covered: there is no tool yet for the
+  polarisation calibration of UWL data with the noise source and a polarised calibrator.
+\item \textbf{Rise-to-set} observations (use case~7) are not covered; no such data were
+  processed.
+\item \textbf{Mapping with the UWL:} no UWL scanning-map data were in hand. The path is the
+  same as Example~7 after \cmd{sdhdf\_calibrate}, without the time averaging.
+\item \textbf{704--832\,MHz} is dominated by mobile-phone transmissions: flag it before using
+  it for continuum or calibration.
+\item \textbf{The flux-calibration tables} published for 2022-10-16 and this session's own
+  1934$-$638 solution differ by 12\% at 3.1--3.4\,GHz (Example~2).
+\item \textbf{13\,mm:} no atmospheric opacity correction is applied, so Jupiter and the
+  target must be at similar elevations; the efficiencies depend on the RPFITS $T_{sys}$
+  (Example~4).
+\item \textbf{\cmd{sdhdf\_referenced}} blanks channels above 50\,K unless
+  \cmd{SDHDF\_REFERENCED\_SANITY\_MAX} is changed (Example~7).
+\item \textbf{Weather warnings:} files from before 2023 do not record ground weather, and
+  \cmd{sdhdf\_calibrate -opacity} skips them with a warning (one per band).
+\item \textbf{\cmd{sdhdf\_describe}} treats an unknown option as a file name.
+\end{itemize}
+
+\section*{Reproducing this document}
+Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex08\_hi\_uwl.sh} in order (Example~3 needs
+Example~2, Example~5 needs Example~4, Example~8 needs Example~3), then
+\cmd{\$PY scripts/make\_figures.py figures} and \cmd{latexmk -pdf} in this directory.
+Example~3 reads 14 raw UWL files (54\,GB); the whole set takes about 40 minutes on a laptop
+with the data on an external disk.
+
+\end{document}
