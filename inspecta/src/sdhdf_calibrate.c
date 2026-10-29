@@ -38,6 +38,11 @@
 #define VNUM "v2.0"
 #define VERSION "v0.5"
 #define MAX_POL_CAL_CHAN 4096    // FIX ME -- SHOULD SET DYNAMICALLY
+#define MAX_RFI 512              // as in sdhdf_autoFlag.c
+#define CAL_MEDIAN_WIDTH 15      // running median for the noise source outlier test (cal channels)
+#define CAL_OUTLIER_FRAC 0.1     // ... and an outlier must also differ by 10% of the (AA+BB)/2 level
+
+int calFlag = 1;                 // flag bad noise source channels (-noCalFlag turns this off)
 
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity);
 
@@ -58,6 +63,11 @@ void help()
   printf("                  its distance in days are printed (warning if > 30 days). sdhdf_fetchFluxcal\n");
   printf("                  downloads the published Parkes files\n");
   printf("-tcal             Calibrate with the noise source temperature instead, giving spectra in K\n");
+  printf("-noCalFlag        Use every noise source channel. By default, channels with a non-positive\n");
+  printf("                  AA or BB step, in the persistent RFI list, or 3-sigma (MAD) outliers from a\n");
+  printf("                  running median of AA, BB, Re or Im (and by > 10%% of the level) are replaced by\n");
+  printf("                  interpolation between the nearest good channels. With fewer than a quarter of\n");
+  printf("                  the channels good, the band is flagged\n");
   printf("-opacity          Apply ITU-R P.676 atmospheric opacity correction using\n");
   printf("                  ground weather recorded in the file (skipped with a\n");
   printf("                  warning where weather data is unavailable, e.g. older\n");
@@ -67,6 +77,107 @@ void help()
   printf("sdhdf_calibrate -e cal uwl_*.hdf.T.f1024\n\n");
 
   exit(1);
+}
+
+static int cmpFloat(const void *a,const void *b)
+{
+  float x = *(const float *)a, y = *(const float *)b;
+  return (x > y) - (x < y);
+}
+
+// Running median of v over the channels not yet marked bad (NAN where there are none). Off the
+// ends the end channel is repeated, so that the steep roll-off at the band edges is followed
+static void runningMedian(const float *v,int n,const unsigned char *bad,float *med)
+{
+  float *w = (float *)malloc(sizeof(float)*CAL_MEDIAN_WIDTH);
+  int k,i,m,h = CAL_MEDIAN_WIDTH/2;
+  for (k=0;k<n;k++)
+    {
+      for (m=0,i=k-h;i<=k+h;i++)
+	{
+	  int ic = (i < 0) ? 0 : ((i >= n) ? n-1 : i);
+	  if (!bad[ic]) w[m++] = v[ic];
+	}
+      if (m==0) {med[k] = NAN; continue;}
+      qsort(w,m,sizeof(float),cmpFloat);
+      med[k] = (m%2) ? w[m/2] : 0.5*(w[m/2-1]+w[m/2]);
+    }
+  free(w);
+}
+
+// Mark (bad[k] = 1) channels of v that differ from the running median by more than 3 sigma
+// (sigma = 1.4826 x the median absolute deviation over the good channels) and by more than
+// CAL_OUTLIER_FRAC of level[k]. The second condition stops the curvature of the band edges
+// counting as outliers when the noise is very low (the noise source is averaged over the file)
+static void flagOutliers(const float *v,int n,const float *level,unsigned char *bad)
+{
+  float *res = (float *)malloc(sizeof(float)*n),*w = (float *)malloc(sizeof(float)*n),sig;
+  int k,nr=0;
+
+  runningMedian(v,n,bad,res);
+  for (k=0;k<n;k++) res[k] = (bad[k]) ? NAN : v[k]-res[k];
+  for (k=0;k<n;k++) if (isfinite(res[k])) w[nr++] = fabs(res[k]);
+  if (nr > 0)
+    {
+      qsort(w,nr,sizeof(float),cmpFloat);
+      sig = 1.4826*w[nr/2];
+      for (k=0;k<n;k++)
+	if (isfinite(res[k]) && fabs(res[k]) > 3*sig && fabs(res[k]) > CAL_OUTLIER_FRAC*fabs(level[k])) bad[k] = 1;
+    }
+  free(res); free(w);
+}
+
+// Flag bad noise source channels (non-positive AA or BB step, persistent RFI, outliers) and
+// replace them by linear interpolation between the nearest good channels (the nearest good
+// value beyond the ends). Returns the number of good channels
+int cleanNoiseSource(sdhdf_fileStruct *inFile,int b,int j,float *freq,float *aa,float *bb,float *re,float *im,int n)
+{
+  static sdhdf_rfi *rfi = NULL;
+  static int nRFI = -1;
+  unsigned char *bad = (unsigned char *)calloc(n,1);
+  float *v[4] = {aa,bb,re,im};
+  double mjd = inFile->beam[b].bandData[j].astro_obsHeader[0].mjd + inFile->beam[b].bandData[j].astro_obsHeader[0].fractional_mjd;
+  int k,i,p,nGood=0,nNeg=0,nRFIch=0;
+
+  if (nRFI < 0)
+    {
+      rfi = (sdhdf_rfi *)malloc(sizeof(sdhdf_rfi)*MAX_RFI);
+      sdhdf_loadPersistentRFI(rfi,&nRFI,MAX_RFI,inFile->primary[0].telescope);
+    }
+  for (k=0;k<n;k++)
+    {
+      if (!(aa[k] > 0 && bb[k] > 0) || !isfinite(re[k]) || !isfinite(im[k])) {bad[k] = 1; nNeg++; continue;}
+      for (i=0;i<nRFI;i++)
+	if (freq[k] > rfi[i].f0 && freq[k] < rfi[i].f1 && mjd >= rfi[i].mjd0 && mjd <= rfi[i].mjd1 &&
+	    (strcasecmp(rfi[i].receiver,"all")==0 || strcasecmp(rfi[i].receiver,inFile->primary[0].rcvr)==0))
+	  {bad[k] = 1; nRFIch++; break;}
+    }
+  {
+    float *lev = (float *)malloc(sizeof(float)*n),*sum = (float *)malloc(sizeof(float)*n);
+    for (k=0;k<n;k++) sum[k] = 0.5*(aa[k]+bb[k]);
+    runningMedian(sum,n,bad,lev);
+    for (p=0;p<4;p++) flagOutliers(v[p],n,lev,bad);
+    free(lev); free(sum);
+  }
+  for (k=0;k<n;k++) if (!bad[k]) nGood++;
+  printf("Noise source %s: %d of %d channels flagged (%d non-positive, %d persistent RFI, %d outliers)\n",
+	 inFile->beam[b].bandHeader[j].label,n-nGood,n,nNeg,nRFIch,n-nGood-nNeg-nRFIch);
+  if (nGood > 0)
+    for (k=0;k<n;k++)
+      {
+	int k0,k1;
+	if (!bad[k]) continue;
+	for (k0=k-1;k0>=0 && bad[k0];k0--);
+	for (k1=k+1;k1<n && bad[k1];k1++);
+	for (p=0;p<4;p++)
+	  {
+	    if (k0 < 0) v[p][k] = v[p][k1];
+	    else if (k1 >= n) v[p][k] = v[p][k0];
+	    else v[p][k] = v[p][k0] + (v[p][k1]-v[p][k0])*(freq[k]-freq[k0])/(freq[k1]-freq[k0]);
+	  }
+      }
+  free(bad);
+  return nGood;
 }
 
 int main(int argc,char *argv[])
@@ -124,6 +235,8 @@ int main(int argc,char *argv[])
 	tcal=1;
       else if (strcasecmp(argv[i],"-fluxcalMethod")==0)
 	sscanf(argv[++i],"%d",&fluxCalMethod);
+      else if (strcasecmp(argv[i],"-noCalFlag")==0)
+	calFlag=0;
       else if (strcasecmp(argv[i],"-polcalMethod")==0)
 	sscanf(argv[++i],"%d",&polCalMethod);
       else if (strcmp(argv[i],"-fluxcal")==0 || strcmp(argv[i],"-scal")==0)
@@ -397,6 +510,12 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  
 	  // Note this averages the noise source in the entire observation
 	  sdhdf_noiseSourceOnOff(inFile,b,j,load_calFreq,load_calAA,load_calBB,load_calRe,load_calIm);
+	  int calUnusable = 0;
+	  if (calFlag && 4*cleanNoiseSource(inFile,b,j,load_calFreq,load_calAA,load_calBB,load_calRe,load_calIm,load_nchanCal) < load_nchanCal)
+	    {
+	      printf("WARNING: %s %s: fewer than a quarter of the noise source channels are good - the band is flagged\n",fname,inFile->beam[b].bandHeader[j].label);
+	      calUnusable = 1;
+	    }
 	  nFitData=0; 
 	  for (k=0;k<load_nchanCal;k++)
 	    {
@@ -505,6 +624,7 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  // Output flags: the input flags plus channels with no valid calibration (set below)
 	  out_flag  = (unsigned char *)malloc(sizeof(unsigned char)*nchan*ndump);
 	  memcpy(out_flag,inFile->beam[b].bandData[j].astro_data.flag,sizeof(unsigned char)*nchan*ndump);
+	  if (calUnusable) memset(out_flag,1,sizeof(unsigned char)*nchan*ndump);
 	  	  
 	  for (k=0;k<inFile->beam[b].bandHeader[j].ndump;k++)
 	    {
