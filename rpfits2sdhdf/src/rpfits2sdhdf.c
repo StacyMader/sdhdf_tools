@@ -934,11 +934,14 @@ int main(int argc, char **argv)
                 names_.rp_observer, sizeof(names_.rp_observer));
   /* Telescope: Parkes instruments are "ATPKS..." (the station name is the beam,
    * e.g. "MB01"); otherwise the station name. INSPECTA's runtime lookups
-   * (sdhdf_getTelescopeDirName) expect "Parkes" */
+   * (sdhdf_getTelescopeDirName) expect "Parkes". Some Parkes files have neither
+   * (RCrA OH 2013: instrument "AT????", station "HOH1", the H-OH receiver's
+   * beam), so the antenna position decides too: within ~5 km of Parkes */
   {
     char sta[16];
+    int atParkes = (fabs(obsLonDeg - 148.2635) < 0.05 && fabs(obsLatDeg + 32.9984) < 0.05);
     rpfitsStrCopy(sta, sizeof(sta), names_.sta, 8);
-    if (strstr(primaryHeader->instrument, "PKS") || strncasecmp(sta, "PARKES", 6) == 0)
+    if (strstr(primaryHeader->instrument, "PKS") || strncasecmp(sta, "PARKES", 6) == 0 || atParkes)
       strcpy(primaryHeader->telescope, "Parkes");
     else if (strlen(sta) > 0)
       strncpy(primaryHeader->telescope, sta, sizeof(primaryHeader->telescope)-1);
