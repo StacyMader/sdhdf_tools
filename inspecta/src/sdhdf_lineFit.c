@@ -30,6 +30,12 @@
 // with offsets dv_i and relative strengths w_i (sum 1) from a runtime file. A is
 // (J(Tex)-J(Tbg)) times the filling factor on the scale of the data.
 //
+// Joint hyperfine model (-hfs2, e.g. NH3(1,1) + (2,2)): both patterns share A, v0 and W
+// (same Tex and filling factor), each with its own tau_tot. The rotational temperature
+// follows from tau_tot(2,2)/tau_tot(1,1) = (20/9) exp(-41.5/Trot) (statistical weights; the
+// form behind Ho & Townes 1983's 0.282 main-group constant), and Tkin from Tafalla et al.
+// (2004): Tkin = Trot/(1 - Trot/42 ln(1 + 1.1 exp(-16/Trot))), valid for Tkin < ~20 K.
+//
 // Errors are from the covariance matrix scaled by the residual rms; they assume
 // independent channels (not true after linear-interpolation regridding).
 //
@@ -59,6 +65,10 @@ int nPoly  = 1;            // number of baseline coefficients (order+1): a const
 int hfs    = 0;            // 1 = hyperfine model
 int nHfs   = 0;
 double hfsOff[MAX_HFS],hfsWt[MAX_HFS];
+int hfs2   = 0;            // 1 = second hyperfine pattern fitted jointly
+int nHfs2  = 0;
+double hfs2Off[MAX_HFS],hfs2Wt[MAX_HFS];
+double hfs2Ratio = 1;      // rest frequency of the second pattern / the first
 double xMid = 0,xHalf = 1; // baseline polynomial in (x-xMid)/xHalf
 
 void help()
@@ -74,6 +84,9 @@ void help()
   printf("                      components are added one at a time at the largest residual\n");
   printf("-hfs <name|file>      hyperfine model: $SDHDF_RUNTIME/spectralLines/hyperfine/<name>.dat\n");
   printf("                      (NH3_11, NH3_22, NH3_33) or a file; gives the rest frequency\n");
+  printf("-hfs2 <name|file>     second hyperfine pattern fitted jointly with -hfs (same band): shared\n");
+  printf("                      A, v and FWHM, separate tau; reports Trot and Tkin for NH3_11 + NH3_22.\n");
+  printf("                      -vr then selects that velocity range around each line\n");
   printf("-w0 <W>               starting FWHM (km/s with -rest, otherwise MHz) (default: from the data)\n");
   printf("-poly <n>             polynomial baseline of order n fitted at the same time (default 0,\n");
   printf("                      a constant; -1 for none)\n");
@@ -83,6 +96,7 @@ void help()
   printf("-h                    this help\n\n");
   printf("Example (NH3(1,1) with satellites, after sdhdf_sum and sdhdf_fitBaseline):\n");
   printf("  sdhdf_lineFit -hfs NH3_11 -vr -25 35 sum.bl.hdf\n");
+  printf("  sdhdf_lineFit -hfs NH3_11 -hfs2 NH3_22 -vr -30 40 sum.bl.hdf\n");
 }
 
 double gaussLine(double x,const double *par,int obsNum)
@@ -97,20 +111,29 @@ double gaussLine(double x,const double *par,int obsNum)
   return y;
 }
 
-// par: A, v0, W, ln(tau_tot)
+// par: A, v0, W, ln(tau_tot) [, ln(tau_tot) of the second pattern]
+// v is the radio velocity for the first rest frequency
 double hfsLine(double v,const double *par,int obsNum)
 {
   int i;
-  double tau=0,u;
+  double tau=0,tau2=0,u,v2;
   for (i=0;i<nHfs;i++)
     {
       u = (v-par[1]-hfsOff[i])/par[2];
       tau += hfsWt[i]*exp(-4.0*M_LN2*u*u);
     }
-  return par[0]*(1.0-exp(-exp(par[3])*tau));
+  if (!hfs2) return par[0]*(1.0-exp(-exp(par[3])*tau));
+  // the same channel as a radio velocity for the second rest frequency
+  v2 = C_KMS*(1-(1-v/C_KMS)/hfs2Ratio);
+  for (i=0;i<nHfs2;i++)
+    {
+      u = (v2-par[1]-hfs2Off[i])/par[2];
+      tau2 += hfs2Wt[i]*exp(-4.0*M_LN2*u*u);
+    }
+  return par[0]*(2.0-exp(-exp(par[3])*tau)-exp(-exp(par[4])*tau2));
 }
 
-int nLinePar() {return hfs ? 4 : 3*nGauss;}
+int nLinePar() {return hfs ? (hfs2 ? 5 : 4) : 3*nGauss;}
 
 double model(double x,const double *par,int obsNum)
 {
@@ -188,12 +211,12 @@ double halfWidth(double *x,double *y,int n,int imax,double base)
   return xr-xl;
 }
 
-int loadHfs(char *name,double *rest)
+int loadHfs(char *name,double *rest,double *hfsOff,double *hfsWt)
 {
   char fname[MAX_STRLEN],line[1024];
   FILE *fin;
   double a,b,sum=0;
-  int i;
+  int i,nHfs;
 
   if (strchr(name,'/') || strstr(name,".dat"))
     strcpy(fname,name);
@@ -232,8 +255,9 @@ int main(int argc,char *argv[])
   int i,j,k,b,ib,p,d;
   int nFiles=0,nGuess=0,polSel=-1,nInRange;  // polSel: -1 = I, 0 = AA, 1 = BB
   char fname[MAX_FILES][MAX_STRLEN];
-  char outName[MAX_STRLEN]="",modelName[MAX_STRLEN]="",hfsName[MAX_STRLEN]="";
+  char outName[MAX_STRLEN]="",modelName[MAX_STRLEN]="",hfsName[MAX_STRLEN]="",hfs2Name[MAX_STRLEN]="";
   double fr0=0,fr1=0,vr0=0,vr1=0,rest=0,w0=0,guess[MAX_GAUSS][3];
+  double fr2a=0,fr2b=0;  // -hfs2 with -vr: the velocity range around the second line
   int haveFr=0,haveVr=0;
   FILE *fout=NULL,*fmodel=NULL;
   sdhdf_fileStruct *inFile;
@@ -254,6 +278,7 @@ int main(int argc,char *argv[])
 	  nGuess++;
 	}
       else if (strcmp(argv[i],"-hfs")==0 && i+1<argc) {strcpy(hfsName,argv[++i]); hfs=1;}
+      else if (strcmp(argv[i],"-hfs2")==0 && i+1<argc) {strcpy(hfs2Name,argv[++i]); hfs2=1;}
       else if (strcmp(argv[i],"-w0")==0 && i+1<argc) sscanf(argv[++i],"%lf",&w0);
       else if (strcmp(argv[i],"-poly")==0 && i+1<argc) {sscanf(argv[++i],"%d",&nPoly); nPoly++;}
       else if (strcmp(argv[i],"-pol")==0 && i+1<argc)
@@ -277,8 +302,16 @@ int main(int argc,char *argv[])
   if (hfs)
     {
       double hrest;
-      loadHfs(hfsName,&hrest);
+      nHfs = loadHfs(hfsName,&hrest,hfsOff,hfsWt);
       if (rest == 0) rest = hrest;
+    }
+  if (hfs2)
+    {
+      double hrest2;
+      if (!hfs) {printf("ERROR: -hfs2 needs -hfs\n"); exit(1);}
+      nHfs2 = loadHfs(hfs2Name,&hrest2,hfs2Off,hfs2Wt);
+      hfs2Ratio = hrest2/rest;
+      if (haveVr) {fr2a = hrest2*(1-fmax(vr0,vr1)/C_KMS); fr2b = hrest2*(1-fmin(vr0,vr1)/C_KMS);}
     }
   if (nFiles==0) {help(); exit(1);}
   if (nGauss < 1 || nGauss > MAX_GAUSS) {printf("ERROR: -ngauss must be 1 to %d\n",MAX_GAUSS); exit(1);}
@@ -293,12 +326,16 @@ int main(int argc,char *argv[])
   if (strlen(outName) > 0 && !(fout = fopen(outName,"w"))) {printf("ERROR: unable to open %s\n",outName); exit(1);}
   if (strlen(modelName) > 0 && !(fmodel = fopen(modelName,"w"))) {printf("ERROR: unable to open %s\n",modelName); exit(1);}
 
-  out2(stdout,fout,"# sdhdf_lineFit %s: %s%s, %s baseline\n",VNUM,hfs ? "hyperfine " : "Gaussian",
-       hfs ? hfsName : "",nPoly==0 ? "no" : (nPoly==1 ? "constant" : "polynomial"));
+  out2(stdout,fout,"# sdhdf_lineFit %s: %s%s%s%s, %s baseline\n",VNUM,hfs ? "hyperfine " : "Gaussian",
+       hfs ? hfsName : "",hfs2 ? " + " : "",hfs2Name,nPoly==0 ? "no" : (nPoly==1 ? "constant" : "polynomial"));
   if (rest > 0) out2(stdout,fout,"# rest frequency %.6f MHz; radio velocities in the frame of the file's frequency axis\n",rest);
-  if (hfs)
+  if (hfs2)
+    out2(stdout,fout,"# file band pol A err v(km/s) err FWHM(km/s) err tau_tot err tau2_tot err Tex err Trot err Tkin rms npts unit\n");
+  else if (hfs)
     out2(stdout,fout,"# file band pol A err v(km/s) err FWHM(km/s) err tau_tot err tau_main A*tau err Tex err Tpeak integ(km/s) rms npts unit\n");
-  if (hfs)
+  if (hfs2)
+    out2(stdout,fout,"# Tex from A = J(Tex)-J(2.73 K), valid for a filled beam on the T_MB scale; Trot from tau2_tot/tau_tot; Tkin (Tafalla et al. 2004)\n");
+  else if (hfs)
     out2(stdout,fout,"# tau_main: components within 2 km/s of v; Tex from A = J(Tex)-J(2.73 K), valid for a filled beam on the T_MB scale\n");
   else if (rest > 0)
     out2(stdout,fout,"# file band pol comp peak err v(km/s) err FWHM(km/s) err integ(km/s) err f(MHz) rms npts unit\n");
@@ -323,6 +360,8 @@ int main(int argc,char *argv[])
 	    char unit[MAX_STRLEN]="unknown";
 
 	    if (haveFr && (fr1 < lo || fr0 > hi)) continue;
+	    if (fr2b > 0 && (fr2b < lo || fr2a > hi))
+	      {printf("WARNING: %s %s does not cover the -hfs2 line - skipped\n",fname[j],bh->label); continue;}
 	    if (rest > 0 && !haveFr && (rest < lo || rest > hi)) continue;
 	    nInRange++;
 	    if (polSel == 1 && npol < 2) {printf("WARNING: %s %s has one polarisation - skipped\n",fname[j],bh->label); continue;}
@@ -348,7 +387,7 @@ int main(int argc,char *argv[])
 		  {
 		    double f = inFile->beam[b].bandData[ib].astro_data.freq[k],s=0;
 		    int m=0,q;
-		    if (haveFr && (f < fr0 || f > fr1)) continue;
+		    if (haveFr && (f < fr0 || f > fr1) && !(fr2b > 0 && f >= fr2a && f <= fr2b)) continue;
 		    for (d=0;d<ndump;d++)
 		      {
 			if (inFile->beam[b].bandData[ib].astro_data.flag[d*nchan+k]) continue;
@@ -387,6 +426,7 @@ int main(int argc,char *argv[])
 		  {
 		    double m1;
 		    par[0] = 1; par[2] = xl; par[3] = log(1.0);
+		    if (hfs2) par[4] = log(0.3);
 		    // the strongest channel is in the main group: put v0 at its strongest component
 		    for (i=0,k=0;i<nHfs;i++) if (hfsWt[i] > hfsWt[k]) k=i;
 		    par[1] = x[imax]-hfsOff[k];
@@ -425,7 +465,29 @@ int main(int argc,char *argv[])
 		  }
 		if (info < 0) printf("WARNING: %s %s: fit did not converge\n",fname[j],bh->label);
 
-		if (hfs)
+		if (hfs2)
+		  {
+		    double tau = exp(par[3]),tau2 = exp(par[4]),T0 = 4.799243e-5*rest,jbg = T0/(exp(T0/2.7315)-1);
+		    double tex = NAN,etex = NAN,trot = NAN,etrot = NAN,tkin = NAN,q;
+		    par[2] = fabs(par[2]);
+		    if (par[0]+jbg > 0)
+		      {
+		        double u = T0/(par[0]+jbg);
+		        tex = T0/log(1+u);
+		        etex = tex*tex/T0*u*u/(1+u)/T0*sqrt(cov[0][0]);
+		      }
+		    q = 0.45*tau2/tau; // = exp(-41.5/Trot)
+		    if (q > 0 && q < 1)
+		      {
+		        trot = -41.5/log(q);
+		        etrot = trot*trot/41.5*sqrt(cov[3][3]+cov[4][4]-2*cov[3][4]);
+		        tkin = trot/(1-trot/42.0*log(1+1.1*exp(-16.0/trot)));
+		      }
+		    out2(stdout,fout,"%s %s %s %.5g %.2g %.4f %.2g %.4f %.2g %.4g %.2g %.4g %.2g %.4g %.2g %.4g %.2g %.4g %.3g %d %s\n",
+		         fname[j],bh->label,polLabel,par[0],sqrt(cov[0][0]),par[1],sqrt(cov[1][1]),par[2],sqrt(cov[2][2]),
+		         tau,tau*sqrt(cov[3][3]),tau2,tau2*sqrt(cov[4][4]),tex,etex,trot,etrot,tkin,rms,n,unit);
+		  }
+		else if (hfs)
 		  {
 		    double tau = exp(par[3]),etau = tau*sqrt(cov[3][3]),tmain=0,at,eat,tpk=-1e300,integ=0;
 		    par[2] = fabs(par[2]);
