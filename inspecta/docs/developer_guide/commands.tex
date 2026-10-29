@@ -214,22 +214,83 @@ sdhdf_modify -T -e T *.hdf
 \subsection*{\texttt{sdhdf\_join}}
 \addcontentsline{toc}{subsection}{sdhdf\_join}
 Joins files (e.g. bands recorded in separate files) into one.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-o \textless{}file\textgreater{} (output); input files on the command line.}
+\begin{lstlisting}
+sdhdf_join: joins SDHDF files into one: the bands of all the inputs become the bands
+of the output (e.g. bands recorded in separate files). The number of spectral dumps may
+differ between bands; extract the wanted bands first (sdhdf_extractBand).
+
+Command line arguments:
+
+-h                This help
+-o <file>         Output file (default join.hdf)
+
+Input files are given on the command line.
+
+Example:
+
+sdhdf_join -o joined.hdf in_0.hdf in_1.hdf
+\end{lstlisting}
 
 \subsection*{\texttt{sdhdf\_joinBands}}
 \addcontentsline{toc}{subsection}{sdhdf\_joinBands}
 Joins one band recorded in separate time chunks.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-o \textless{}file\textgreater{} (output); input files on the command line.}
+\begin{lstlisting}
+sdhdf_joinBands: joins one band recorded in separate time chunks (one file each) into
+one file, appending the spectral dumps in the order of the input files.
+
+Command line arguments:
+
+-h                This help
+-o <file>         Output file (default join.hdf)
+
+Input files are given on the command line.
+
+Example:
+
+sdhdf_joinBands -o joined.hdf chunk1.hdf chunk2.hdf chunk3.hdf
+\end{lstlisting}
 
 \subsection*{\texttt{sdhdf\_joinFiles}}
 \addcontentsline{toc}{subsection}{sdhdf\_joinFiles}
 Combines files into one, changing only the metadata.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-o \textless{}file\textgreater{} (output); input files on the command line.}
+\begin{lstlisting}
+sdhdf_joinFiles: combines files into a single file, changing only the metadata (no data
+tables are rewritten).
+
+Command line arguments:
+
+-h                This help
+-o <file>         Output file (default join.hdf)
+
+Input files are given on the command line.
+
+Example:
+
+sdhdf_joinFiles -o joined.hdf in1.hdf in2.hdf
+\end{lstlisting}
 
 \subsection*{\texttt{sdhdf\_weightSpectra}}
 \addcontentsline{toc}{subsection}{sdhdf\_weightSpectra}
 Spectrum at a sky position (-ra, -dec) from scanning data: the dumps averaged with a Gaussian beam weight.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-ra, -dec (the position), -band \textless{}n\textgreater{}, -o \textless{}file\textgreater{}; files on the command line.}
+\begin{lstlisting}
+sdhdf_weightSpectra: spectrum at a sky position from scanning or multi-beam data: every
+dump of the input files is weighted by a Gaussian beam (FWHM 1.22 lambda/D) centred on the
+position, and the weighted mean is written as text.
+
+Command line arguments:
+
+-h                This help
+-ra <deg>         Right ascension of the position (J2000, degrees)
+-dec <deg>        Declination of the position (J2000, degrees)
+-band <n>         Band number (default 0)
+-o <file>         Output text file (default weightedSpectrum.dat)
+
+Input files are given on the command line.
+
+Example:
+
+sdhdf_weightSpectra -ra 285.48 -dec -36.96 -band 2 scan*.hdf
+\end{lstlisting}
 
 \section{Flagging}
 
@@ -524,12 +585,38 @@ sdhdf_fluxDensity -f <filename.hdf> -o <filename>
 \subsection*{\texttt{sdhdf\_gainCurve}}
 \addcontentsline{toc}{subsection}{sdhdf\_gainCurve}
 Gain as a function of elevation.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{files on the command line.}
+\begin{lstlisting}
+sdhdf_gainCurve: system temperature of each band against elevation, from the noise
+source data of many files (a gain/Tsys curve); plots to gainCurve.ps.
+
+Command line arguments:
+
+-h                This help
+
+Input files are given on the command line.
+
+Example:
+
+sdhdf_gainCurve uwl_*.hdf
+\end{lstlisting}
 
 \subsection*{\texttt{sdhdf\_tsys} \emph{(legacy)}}
 \addcontentsline{toc}{subsection}{sdhdf\_tsys}
 Processes and views the noise-source data (system temperature).
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-sb / -b \textless{}band\textgreater{}; files on the command line.}
+\begin{lstlisting}
+sdhdf_tsys: visualises the system temperature from the noise source data, per sub-band.
+
+Command line arguments:
+
+-h                This help
+-sb <n>, -b <n>   Sub-band number (default 0)
+
+Input files are given on the command line.
+
+Example:
+
+sdhdf_tsys -sb 2 uwl_*.hdf
+\end{lstlisting}
 
 \subsection*{\texttt{sdhdf\_calibrateOld} \emph{(legacy)}}
 \addcontentsline{toc}{subsection}{sdhdf\_calibrateOld}
@@ -548,7 +635,7 @@ Example: sdhdf_calibrate -e cal uwl_*.hdf.T.f1024
 \subsection*{\texttt{sdhdf\_calProc} \emph{(do not use)}}
 \addcontentsline{toc}{subsection}{sdhdf\_calProc}
 Noise-source processing test code.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{files on the command line.}
+\par\noindent\emph{No help text.}
 
 \section{Combining and analysing spectra}
 
@@ -810,7 +897,26 @@ z                 Zoom into a region
 \subsection*{\texttt{sdhdf\_pointing} \emph{(legacy)}}
 \addcontentsline{toc}{subsection}{sdhdf\_pointing}
 Pointing offsets from five-point/cross observations.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-raf, -rab, -decf, -decb (the four offset files), -i.}
+\begin{lstlisting}
+sdhdf_pointing: pointing offsets, beam widths and efficiencies from four scans across a
+source: RA forward and backward, Dec forward and backward.
+
+Command line arguments:
+
+-h                This help
+-raf <file>       RA scan, forward
+-rab <file>       RA scan, backward
+-decf <file>      Dec scan, forward
+-decb <file>      Dec scan, backward
+-beam <n>         Beam number (default 0)
+-i                Interactive plots
+
+See also sdhdf_beamFit (any number of cross scans, Jy/K and 1/eta_MB tables).
+
+Example:
+
+sdhdf_pointing -raf raf.hdf -rab rab.hdf -decf decf.hdf -decb decb.hdf
+\end{lstlisting}
 
 \section{Mapping}
 
@@ -1207,12 +1313,34 @@ sdhdf_convertPulsarSearchMode -f file.sf
 \subsection*{\texttt{sdhdf\_plotPulsar}}
 \addcontentsline{toc}{subsection}{sdhdf\_plotPulsar}
 Plots a pulsar signal.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-f \textless{}file\textgreater{}.}
+\begin{lstlisting}
+sdhdf_plotPulsar: plots a pulsar signal (folded data) from an SDHDF file.
+
+Command line arguments:
+
+-h                This help
+-f <file>         Input file
+
+Example:
+
+sdhdf_plotPulsar -f pulsar.hdf
+\end{lstlisting}
 
 \subsection*{\texttt{sdhdf\_plotPulsarSearch}}
 \addcontentsline{toc}{subsection}{sdhdf\_plotPulsarSearch}
 Plots pulsar search-mode data.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{-f \textless{}file\textgreater{}.}
+\begin{lstlisting}
+sdhdf_plotPulsarSearch: plots pulsar search-mode data from an SDHDF file.
+
+Command line arguments:
+
+-h                This help
+-f <file>         Input file
+
+Example:
+
+sdhdf_plotPulsarSearch -f search.hdf
+\end{lstlisting}
 
 \section{Simulation and project-specific}
 
@@ -1228,7 +1356,16 @@ sdhdf_simulate: Simulation code for sdhdf files
 \subsection*{\texttt{sdhdf\_processBWS} \emph{(project-specific)}}
 \addcontentsline{toc}{subsection}{sdhdf\_processBWS}
 Spectral-line processing of the Baade's Window survey.
-\par\noindent\emph{No help text; options accepted (from the source):} \texttt{none (reads cleanRegions.dat and the files of the survey).}
+\begin{lstlisting}
+sdhdf_processBWS: spectral-line processing of the Baade's Window survey (project
+specific). Reads the line-free regions from cleanRegions.dat in the working directory.
+
+Command line arguments:
+
+-h                This help
+
+Input files are given on the command line.
+\end{lstlisting}
 
 \section{Outside inspecta/bin}
 

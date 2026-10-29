@@ -104,19 +104,7 @@ EXTERNAL = [
      "Az/El), with a YAML configuration (beam, kernel, statistic, spectral axis). In sdhdf_tools/sdhdf_grid."),
 ]
 
-SOURCE_OPTS = {
-    "sdhdf_join": "-o <file> (output); input files on the command line.",
-    "sdhdf_joinBands": "-o <file> (output); input files on the command line.",
-    "sdhdf_joinFiles": "-o <file> (output); input files on the command line.",
-    "sdhdf_plotPulsar": "-f <file>.",
-    "sdhdf_plotPulsarSearch": "-f <file>.",
-    "sdhdf_pointing": "-raf, -rab, -decf, -decb (the four offset files), -i.",
-    "sdhdf_tsys": "-sb / -b <band>; files on the command line.",
-    "sdhdf_calProc": "files on the command line.",
-    "sdhdf_processBWS": "none (reads cleanRegions.dat and the files of the survey).",
-    "sdhdf_gainCurve": "files on the command line.",
-    "sdhdf_weightSpectra": "-ra, -dec (the position), -band <n>, -o <file>; files on the command line.",
-}
+SOURCE_OPTS = {}   # tool -> options from its source, for a program with no usable help text
 
 NOISE = re.compile(r"^(Starting|Allocating memory|Checking -h|Number of files|Opening file|Unable to open|"
                    r"WARNING: We do not have|INSPECTA version|sdhfProc version|[Aa]uthors?:|HDF5-DIAG|\s+#\d+:|"
