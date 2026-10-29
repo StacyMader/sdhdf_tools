@@ -6,7 +6,7 @@ export EX=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 export INSPECTA=${INSPECTA:-$HOME/Applications/sdhdf_tools/inspecta}
 export SDHDF_RUNTIME=${SDHDF_RUNTIME:-$INSPECTA/runtime}
-export PATH=$INSPECTA/src:$HOME/Applications/sdhdf_tools/rpfits2sdhdf/bin:$PATH
+export PATH=$INSPECTA/bin:$HOME/Applications/sdhdf_tools/rpfits2sdhdf/bin:$PATH
 # rpfits2sdhdf needs the receiver table to renormalise legacy spectra by Tsys
 export RECEIVER_CONFIG_CSV=${RECEIVER_CONFIG_CSV:-$HOME/Applications/sdhdf_tools/rpfits2sdhdf/data/pks_receiver_config_usage.csv}
 # Python with h5py, numpy, scipy, astropy and matplotlib (sdhdf_grid and the plots)
