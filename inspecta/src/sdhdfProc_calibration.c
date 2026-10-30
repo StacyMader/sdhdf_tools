@@ -69,46 +69,69 @@ void sdhdf_calculate_timedependent_response(sdhdf_calibration *polCal,int nPolCa
 
 // Note: this averages the cal signal through the entire observation
 //
+static int cmpFloatNS(const void *a,const void *b) {float x=*(const float *)a,y=*(const float *)b; return (x>y)-(x<y);}
+
+// Median of n values (v is reordered)
+static float medianNS(float *v,int n)
+{
+  qsort(v,n,sizeof(float),cmpFloatNS);
+  return (n%2==1) ? v[n/2] : 0.5*(v[n/2-1]+v[n/2]);
+}
+
+// Noise source on - off per channel, averaged over the noise-source dumps of the observation.
+// Dumps whose AA or BB on - off is more than 5 robust sigma (1.4826 x median absolute
+// deviation over the dumps) from the median are left out of the mean, so that an RFI burst in
+// a few dumps does not bias the calibration (with clean data no dumps are left out)
 void sdhdf_noiseSourceOnOff(sdhdf_fileStruct *inFile,int ibeam,int iband,float *freq,float *aa,float *bb,float *re,float *im)
 {
-  int i,j;
+  int i,j,n,p;
   int nchanCal = inFile->beam[ibeam].calBandHeader[iband].nchan;
   int nsubCal  = inFile->beam[ibeam].calBandHeader[iband].ndump;
-  float aa_on,aa_off,bb_on,bb_off,re_on,re_off,im_on,im_off;
-  
+  float d[2][nsubCal],tmp[nsubCal];
+  float med[2],sig[2];
+  int use[nsubCal];
+  double s_aa,s_bb,s_re,s_im;
+  sdhdf_spectralDumpsStruct *on  = &inFile->beam[ibeam].bandData[iband].cal_on_data;
+  sdhdf_spectralDumpsStruct *off = &inFile->beam[ibeam].bandData[iband].cal_off_data;
+
   for (i=0;i<nchanCal;i++)
     {
       // Should check NCHANFREQ ** FIX ME ** ASSUME 1
-      freq[i] = inFile->beam[ibeam].bandData[iband].cal_on_data.freq[i];
-      //      printf("Noise source frequency = %g\n",freq[i]);
-      aa_on = aa_off = bb_on = bb_off = re_on = re_off = im_on = im_off = 0.;
+      freq[i] = on->freq[i];
       for (j=0;j<nsubCal;j++)
 	{
-	  aa_on += inFile->beam[ibeam].bandData[iband].cal_on_data.pol1[j*nchanCal+i];
-	  bb_on += inFile->beam[ibeam].bandData[iband].cal_on_data.pol2[j*nchanCal+i];
-	  re_on += inFile->beam[ibeam].bandData[iband].cal_on_data.pol3[j*nchanCal+i];
-	  im_on += inFile->beam[ibeam].bandData[iband].cal_on_data.pol4[j*nchanCal+i];
-
-	  aa_off += inFile->beam[ibeam].bandData[iband].cal_off_data.pol1[j*nchanCal+i];
-	  bb_off += inFile->beam[ibeam].bandData[iband].cal_off_data.pol2[j*nchanCal+i];
-	  re_off += inFile->beam[ibeam].bandData[iband].cal_off_data.pol3[j*nchanCal+i];
-	  im_off += inFile->beam[ibeam].bandData[iband].cal_off_data.pol4[j*nchanCal+i];
+	  d[0][j] = on->pol1[j*nchanCal+i] - off->pol1[j*nchanCal+i];
+	  d[1][j] = on->pol2[j*nchanCal+i] - off->pol2[j*nchanCal+i];
+	  use[j] = 1;
 	}
-      aa_on /= (float)nsubCal;
-      bb_on /= (float)nsubCal;
-      re_on /= (float)nsubCal;    
-      im_on /= (float)nsubCal;
-      aa_off /= (float)nsubCal;
-      bb_off /= (float)nsubCal;
-      re_off /= (float)nsubCal;    
-      im_off /= (float)nsubCal;
-
-      aa[i] = aa_on-aa_off;
-      bb[i] = bb_on-bb_off;
-      re[i] = re_on-re_off;
-      im[i] = im_on-im_off;
+      if (nsubCal >= 5)
+	{
+	  for (p=0;p<2;p++)
+	    {
+	      memcpy(tmp,d[p],sizeof(float)*nsubCal);
+	      med[p] = medianNS(tmp,nsubCal);
+	      for (j=0;j<nsubCal;j++) tmp[j] = fabs(d[p][j]-med[p]);
+	      sig[p] = 1.4826*medianNS(tmp,nsubCal);
+	      for (j=0;j<nsubCal;j++)
+		if (sig[p] > 0 && fabs(d[p][j]-med[p]) > 5*sig[p]) use[j] = 0;
+	    }
+	}
+      s_aa = s_bb = s_re = s_im = 0;
+      n = 0;
+      for (j=0;j<nsubCal;j++)
+	{
+	  if (use[j]==0) continue;
+	  s_aa += d[0][j];
+	  s_bb += d[1][j];
+	  s_re += on->pol3[j*nchanCal+i] - off->pol3[j*nchanCal+i];
+	  s_im += on->pol4[j*nchanCal+i] - off->pol4[j*nchanCal+i];
+	  n++;
+	}
+      aa[i] = s_aa/n;
+      bb[i] = s_bb/n;
+      re[i] = s_re/n;
+      im[i] = s_im/n;
     }
-  
 }
 
 
