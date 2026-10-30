@@ -44,6 +44,7 @@ void flagDataPoint(sdhdf_fileStruct *inFile,int b,int i,int j,int s);
 void flagPersistentRFI(sdhdf_fileStruct *inFile,sdhdf_rfi *rfi,int nRFI,int b,int i);
 void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rfi,int nTransientRFI,int b,int i);
 void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i);
+static int cmpFloat(const void *a,const void *b) {float x=*(const float *)a,y=*(const float *)b; return (x>y)-(x<y);}
 void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i);
 
 // Channel flags of one band of a -from file: a channel counts as flagged if it is flagged
@@ -71,8 +72,15 @@ void help()
   printf("-e <extension>      Output file extension\n");
   printf("-persistent         Flag persistent RFI\n");
   printf("-transient          Flag transient RFI\n");
-  printf("-autoFlagDump       ?? \n");
-  printf("-flag               ?? \n");
+  printf("-autoFlagDump <s>   Flag whole spectral dumps whose mean power (AA+BB, unflagged channels)\n");
+  printf("                    is more than s x the robust sdev (1.4826 x MAD) above the median over\n");
+  printf("                    the dumps, per band (e.g. RFI bursts; flag before sdhdf_modify -T)\n");
+  printf("-flag <f0> <f1>     Flag the channels between f0 and f1 MHz in every dump (repeatable)\n");
+  printf("-unflag <f0> <f1>   Clear the flags between f0 and f1 MHz in every dump: those in the input\n");
+  printf("                    file and those set by -persistent, -transient or -flag (repeatable;\n");
+  printf("                    -narrow and -autoFlagDump are applied after it)\n");
+  printf("-narrow             Flag single-channel spikes against the neighbouring channels\n");
+  printf("-resetWeights       Set all channel weights to 1\n");
   printf("-from <filename>    Copy the flags from this file: a channel is flagged if the channel\n");
   printf("                    at the same frequency (same beam) is flagged in any of its spectral\n");
   printf("                    dumps. Matched by frequency, so the file can have different bands,\n");
@@ -117,6 +125,8 @@ int main(int argc,char *argv[])
   float bandEdge=0;
   sdhdf_rfi rfi[MAX_RFI];
   sdhdf_rfi manual_rfi[MAX_RFI];
+  double unflag_f0[MAX_RFI],unflag_f1[MAX_RFI];
+  int nUnflag=0;
   sdhdf_transient_rfi transient_rfi[MAX_RFI];
   char args[MAX_ARGLEN]="";
   int autoFlagDump=0;
@@ -151,6 +161,12 @@ int main(int argc,char *argv[])
       else if (strcmp(argv[i],"-narrow")==0) {narrowFlag=1;}
       else if (strcasecmp(argv[i],"-autoFlagDump")==0) {autoFlagDump=1; sscanf(argv[++i],"%f",&autoFlagDump_sigma);}
       else if (strcmp(argv[i],"-h")==0) help();
+      else if (strcasecmp(argv[i],"-unflag")==0)
+	{
+	  sscanf(argv[++i],"%lf",&unflag_f0[nUnflag]);
+	  sscanf(argv[++i],"%lf",&unflag_f1[nUnflag]);
+	  nUnflag++;
+	}
       else if (strcasecmp(argv[i],"-flag")==0)
 	{
 	  manual_rfi[nManualRFI].type=1;
@@ -215,6 +231,21 @@ int main(int argc,char *argv[])
 		flagTransientRFI(inFile,transient_rfi,nTransientRFI,b,i);
 	      if (nManualRFI > 0)
 		flagPersistentRFI(inFile,manual_rfi,nManualRFI,b,i);
+	      if (nUnflag > 0)
+		{
+		  // Clear the flags between f0 and f1 MHz (input file, -persistent, -transient, -flag)
+		  int s,j,k;
+		  int nchan = inFile->beam[b].bandHeader[i].nchan;
+		  double freq;
+		  for (k=0;k<nUnflag;k++)
+		    for (s=0;s<inFile->beam[b].bandHeader[i].ndump;s++)
+		      for (j=0;j<nchan;j++)
+			{
+			  freq = inFile->beam[b].bandData[i].astro_data.freq[s*nchan+j];
+			  if (freq > unflag_f0[k] && freq < unflag_f1[k])
+			    inFile->beam[b].bandData[i].astro_data.flag[j+s*nchan] = 0;
+			}
+		}
 	      if (narrowFlag == 1)
 		flagNarrowRFI(inFile,b,i);
 	      if (autoFlagDump == 1)
@@ -336,54 +367,51 @@ void flagDataPoint(sdhdf_fileStruct *inFile,int b,int i,int j,int s)
 
 void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i)
 {
-  int s,j,k;
-  float x,x2;
-  float v,v2;
-  float val;
-  float mean,sdev;
-  float meanDump,sdevDump;
-  float meanVals[inFile->beam[b].bandHeader[i].ndump];
-  int nc=0;
-  
-  // Calculate the mean and variance
-  v=v2=0;
-  for (s=0;s<inFile->beam[b].bandHeader[i].ndump;s++)
+  // Flag spectral dumps whose mean power (AA+BB over the unflagged channels) is more than
+  // sigma x the robust spread (1.4826 x median absolute deviation) above the median over the
+  // dumps. Median/MAD so that a burst lasting many dumps does not hide itself
+  int s,j,n=0;
+  int ndump = inFile->beam[b].bandHeader[i].ndump;
+  int nchan = inFile->beam[b].bandHeader[i].nchan;
+  double x;
+  int nc;
+  float meanVals[ndump];
+  float sorted[ndump];
+  float dev[ndump];
+  float med,mad;
+
+  for (s=0;s<ndump;s++)
     {
-      x=x2=0;
+      x=0;
       nc=0;
-      for (j=0;j<inFile->beam[b].bandHeader[i].nchan;j++)
+      for (j=0;j<nchan;j++)
 	{
-	  if (inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan] == 0)
+	  if (inFile->beam[b].bandData[i].astro_data.flag[j+s*nchan] == 0)
 	    {
-	      val = (inFile->beam[b].bandData[i].astro_data.pol1[j+s*inFile->beam[b].bandHeader[i].nchan] 
-		     + inFile->beam[b].bandData[i].astro_data.pol2[j+s*inFile->beam[b].bandHeader[i].nchan]);
-	      
-	      x += val;
-	      x2 += pow(val,2);
+	      x += (inFile->beam[b].bandData[i].astro_data.pol1[j+s*nchan]
+		    + inFile->beam[b].bandData[i].astro_data.pol2[j+s*nchan]);
 	      nc++;
 	    }
 	}
-      if (nc > 0)
-	{
-	  mean = x/(float)nc;
-	  meanVals[s] = mean;
-	  sdev = sqrt(x2/(float)nc - pow(mean,2));
-	}
-      v += mean;
-      v2 += pow(mean,2);
+      meanVals[s] = (nc > 0) ? x/(double)nc : NAN;
+      if (nc > 0) sorted[n++] = meanVals[s];
     }
-  meanDump = v/(float)inFile->beam[b].bandHeader[i].ndump;
-  sdevDump = sqrt(v2/(float)inFile->beam[b].bandHeader[i].ndump - pow(meanDump,2));
-  printf("Mean/sdev = %g/%g\n",meanDump,sdevDump);
+  if (n < 3) return;
+  qsort(sorted,n,sizeof(float),cmpFloat);
+  med = (n%2==1) ? sorted[n/2] : 0.5*(sorted[n/2-1]+sorted[n/2]);
+  for (s=0;s<n;s++) dev[s] = fabs(sorted[s]-med);
+  qsort(dev,n,sizeof(float),cmpFloat);
+  mad = 1.4826*((n%2==1) ? dev[n/2] : 0.5*(dev[n/2-1]+dev[n/2]));
+  printf("Band %d: dump power median %g, robust sdev %g\n",i,med,mad);
+  if (mad <= 0) return;
 
-  // Now determine what (if anything to flag)
-  for (s=0;s<inFile->beam[b].bandHeader[i].ndump;s++)
-    { 
-      if (meanVals[s] > meanDump + autoFlagDump_sigma*sdevDump)
+  for (s=0;s<ndump;s++)
+    {
+      if (!isnan(meanVals[s]) && meanVals[s] > med + autoFlagDump_sigma*mad)
 	{
-	  printf("Flagging spectral dump %d in band %d because of noise level (deviates by %f sigma)\n",s,i,(meanVals[s]-meanDump)/sdevDump);
-	  for (j=0;j<inFile->beam[b].bandHeader[i].nchan;j++)
-	    inFile->beam[b].bandData[i].astro_data.flag[j+s*inFile->beam[b].bandHeader[i].nchan] = 1;
+	  printf("Flagging spectral dump %d in band %d: power %.1f sigma above the median\n",s,i,(meanVals[s]-med)/mad);
+	  for (j=0;j<nchan;j++)
+	    inFile->beam[b].bandData[i].astro_data.flag[j+s*nchan] = 1;
 	}
     }
 }
