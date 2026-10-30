@@ -56,7 +56,6 @@ GROUPS = [
         ("sdhdf_gainCurve", "Gain as a function of elevation.", ""),
         ("sdhdf_tsys", "Processes and views the noise-source data (system temperature).", "legacy"),
         ("sdhdf_calibrateOld", "Earlier calibration program, kept for reference.", "legacy"),
-        ("sdhdf_calProc", "Noise-source processing test code.", "do not use"),
     ]),
     ("Combining and analysing spectra", [
         ("sdhdf_onoff", "ON-OFF difference (-subtract) or (ON-OFF)/OFF quotient; OFF bands matched by frequency.", ""),

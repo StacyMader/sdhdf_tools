@@ -266,7 +266,6 @@ inspecta/src/sdhdf_applyCal
 inspecta/src/sdhdf_autoFlag
 inspecta/src/sdhdf_calibrate
 inspecta/src/sdhdf_calibrateOld
-inspecta/src/sdhdf_calProc
 inspecta/src/sdhdf_checkFile
 inspecta/src/sdhdf_convertFromFITS
 inspecta/src/sdhdf_convertFromPsr
@@ -311,7 +310,6 @@ inspecta/src/.deps/sdhdf_applyCal.Po
 inspecta/src/.deps/sdhdf_autoFlag.Po
 inspecta/src/.deps/sdhdf_calibrate.Po
 inspecta/src/.deps/sdhdf_calibrateOld.Po
-inspecta/src/.deps/sdhdf_calProc.Po
 inspecta/src/.deps/sdhdf_checkFile.Po
 inspecta/src/.deps/sdhdf_convertFromFITS.Po
 inspecta/src/.deps/sdhdf_convertFromPsr.Po

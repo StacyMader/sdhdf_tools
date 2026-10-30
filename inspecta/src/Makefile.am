@@ -138,7 +138,6 @@ if HAVE_PGPLOT
 bin_PROGRAMS += sdhdf_primaryFluxCal \
   sdhdf_gainCurve \
   sdhdf_applyCal \
-  sdhdf_calProc \
   sdhdf_quicklook \
   sdhdf_processBWS \
   sdhdf_fitBaseline \
@@ -164,9 +163,6 @@ sdhdf_gainCurve_SOURCES = sdhdf_gainCurve.c \
   $(COMMON_SRCS)
 
 sdhdf_applyCal_SOURCES = sdhdf_applyCal.c \
-  $(COMMON_SRCS)
-
-sdhdf_calProc_SOURCES = sdhdf_calProc.c \
   $(COMMON_SRCS)
 
 sdhdf_pointing_SOURCES = sdhdf_pointing.c \
