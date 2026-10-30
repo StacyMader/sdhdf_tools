@@ -73,6 +73,12 @@ typedef struct {
                                  * SDHDF's own noise-cal path would produce - so it's
                                  * lost at conversion time unless carried through here,
                                  * same reasoning as legacyObstype above. */
+  float  *legacyCalparam;      /* [ndump][2]: the receiver's calparam.dat cal values, A and B
+                                 * (syscal slot fields 17/18, sc_cal[ii+16]/[ii+17]): the
+                                 * correlator's Tsys is Tsys/Cal x these, so they set the
+                                 * scale of the spectra - K or Jy depending on how that
+                                 * receiver's calparam.dat was made (e.g. 13mm 2008: 2.0 K;
+                                 * H-OH 2011: 2.57/2.73 Jy from 1934-638 at 1380 MHz) */
   unsigned char *rpflag;       /* [ndump]: real per-record hardware quality flag,
                                  * same field/semantics livedata's MBFITSreader.cc
                                  * reads (sc_.sc_cal[ii+12], falling back to the
@@ -395,8 +401,9 @@ static void ensureCapacity(ifbuf_t *b)
   b->spec = (float *)realloc(b->spec, (size_t)b->cap * b->nchan * b->npol * sizeof(float));
   b->legacyObstype = (char *)realloc(b->legacyObstype, (size_t)b->cap * OBSTYPE_LEN);
   b->legacyTsys = (float *)realloc(b->legacyTsys, (size_t)b->cap * 2 * sizeof(float));
+  b->legacyCalparam = (float *)realloc(b->legacyCalparam, (size_t)b->cap * 2 * sizeof(float));
   b->rpflag = (unsigned char *)realloc(b->rpflag, (size_t)b->cap * sizeof(unsigned char));
-  if (!b->obsParams || !b->spec || !b->legacyObstype || !b->legacyTsys || !b->rpflag) {
+  if (!b->obsParams || !b->spec || !b->legacyObstype || !b->legacyTsys || !b->legacyCalparam || !b->rpflag) {
     fprintf(stderr, "ERROR: out of memory growing IF buffer to %d dumps\n", b->cap);
     exit(1);
   }
@@ -438,7 +445,7 @@ static void writeLegacyObstype(sdhdf_fileStruct *outFile, char *beamLabel, char 
  * sqrt(Tsys) X/Y pair (float[ndump][2]) that REFERENCED calibration needs
  * and SDHDF's obsParamsStruct has no field for. */
 static void writeLegacyTsys(sdhdf_fileStruct *outFile, char *beamLabel, char *bandLabel,
-                             float *legacyTsys, int ndump)
+                             const char *name, float *legacyTsys, int ndump)
 {
   char path[1024];
   hid_t space, dset, group;
@@ -451,7 +458,7 @@ static void writeLegacyTsys(sdhdf_fileStruct *outFile, char *beamLabel, char *ba
   dims[0] = ndump; dims[1] = 2;
   space = H5Screate_simple(2, dims, NULL);
 
-  snprintf(path, sizeof(path), "%s/%s/metadata/legacy_tsys", beamLabel, bandLabel);
+  snprintf(path, sizeof(path), "%s/%s/metadata/%s", beamLabel, bandLabel, name);
   dset = H5Dcreate2(outFile->fileID, path, H5T_NATIVE_FLOAT, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   H5Dwrite(dset, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, legacyTsys);
 
@@ -878,6 +885,8 @@ int main(int argc, char **argv)
 
       b->legacyTsys[(size_t)b->ndump*2]     = tsysA;
       b->legacyTsys[(size_t)b->ndump*2 + 1] = tsysB;
+      b->legacyCalparam[(size_t)b->ndump*2]     = (scq >= 18) ? sc_.sc_cal[ii + 16] : 0.0f;
+      b->legacyCalparam[(size_t)b->ndump*2 + 1] = (scq >= 18) ? sc_.sc_cal[ii + 17] : 0.0f;
       b->rpflag[b->ndump] = rpflag;
 
       b->ndump++;
@@ -1122,8 +1131,10 @@ int main(int argc, char **argv)
 
       writeLegacyObstype(outFile, beamHeader[0].label, bandHeader[bh].label,
                           b->legacyObstype, b->ndump);
-      writeLegacyTsys(outFile, beamHeader[0].label, bandHeader[bh].label,
+      writeLegacyTsys(outFile, beamHeader[0].label, bandHeader[bh].label, "legacy_tsys",
                        b->legacyTsys, b->ndump);
+      writeLegacyTsys(outFile, beamHeader[0].label, bandHeader[bh].label, "legacy_calparam",
+                       b->legacyCalparam, b->ndump);
 
       {
         /* SDHDF's real flags dataset is (ndump,nchan) with no per-pol axis
@@ -1175,6 +1186,7 @@ int main(int argc, char **argv)
     free(ifbuf[i].spec);
     free(ifbuf[i].legacyObstype);
     free(ifbuf[i].legacyTsys);
+    free(ifbuf[i].legacyCalparam);
   }
   free(outFile); free(primaryHeader); free(beamHeader); free(bandHeader);
   free(softwareVersions); free(history);
