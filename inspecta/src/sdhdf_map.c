@@ -179,6 +179,7 @@ int main(int argc,char *argv[])
   min = 1e30;
   max = -1e30;
 
+  if (argc==1) {help(); exit(1);}
   for (i=1;i<argc;i++)
     {
       if (strcmp(argv[i],"-polyDump")==0)
