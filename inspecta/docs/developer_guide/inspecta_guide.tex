@@ -160,8 +160,9 @@ polarisation, applied with \cmd{sdhdf\_fluxScale -unit K}.
 ((S$-$R)/R$\times$Tsys from the file's own reference dumps), \cmd{sdhdf\_fluxScale} with factors
 from \cmd{sdhdf\_beamFit} on a calibrator or planet observed in the same setup. The RPFITS
 ``Tsys'' is the backend's Tsys/Cal times the receiver's \cmd{calparam.dat} values (recorded in
-the SYSCAL records), so its units are those of \cmd{calparam.dat}; factors derived from a
-calibrator with the same \cmd{calparam} cancel them.
+the SYSCAL records, and written by \cmd{rpfits2sdhdf} to \cmd{<band>/metadata/legacy\_calparam}),
+so its units are those of \cmd{calparam.dat}; factors derived from a calibrator with the same
+\cmd{calparam} cancel them.
 
 \paragraph{Maps.} Scanning data keep every dump: \cmd{sdhdf\_referenced} (RPFITS) or
 \cmd{sdhdf\_onoff} against a reference, \cmd{sdhdf\_modify -lsr\_regrid\_sinc}, a cut-out with

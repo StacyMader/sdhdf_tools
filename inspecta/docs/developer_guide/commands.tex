@@ -306,8 +306,15 @@ Command line arguments:
 -e <extension>      Output file extension
 -persistent         Flag persistent RFI
 -transient          Flag transient RFI
--autoFlagDump       ??
--flag               ??
+-autoFlagDump <s>   Flag whole spectral dumps whose mean power (AA+BB, unflagged channels)
+                    is more than s x the robust sdev (1.4826 x MAD) above the median over
+                    the dumps, per band (e.g. RFI bursts; flag before sdhdf_modify -T)
+-flag <f0> <f1>     Flag the channels between f0 and f1 MHz in every dump (repeatable)
+-unflag <f0> <f1>   Clear the flags between f0 and f1 MHz in every dump: those in the input
+                    file and those set by -persistent, -transient or -flag (repeatable;
+                    -narrow and -autoFlagDump are applied after it)
+-narrow             Flag single-channel spikes against the neighbouring channels
+-resetWeights       Set all channel weights to 1
 -from <filename>    Copy the flags from this file: a channel is flagged if the channel
                     at the same frequency (same beam) is flagged in any of its spectral
                     dumps. Matched by frequency, so the file can have different bands,
@@ -631,11 +638,6 @@ Command line arguments:
 
 Example: sdhdf_calibrate -e cal uwl_*.hdf.T.f1024
 \end{lstlisting}
-
-\subsection*{\texttt{sdhdf\_calProc} \emph{(do not use)}}
-\addcontentsline{toc}{subsection}{sdhdf\_calProc}
-Noise-source processing test code.
-\par\noindent\emph{No help text.}
 
 \section{Combining and analysing spectra}
 
@@ -1371,7 +1373,7 @@ Input files are given on the command line.
 
 \subsection*{\texttt{rpfits2sdhdf}}
 \addcontentsline{toc}{subsection}{rpfits2sdhdf}
-RPFITS to SDHDF 4.0 (Parkes legacy data): per-dump J2000 positions from the RPFITS u,v, system temperature (legacy\_tsys) and signal/reference flags (legacy\_obstype) for sdhdf\_referenced, DFB3/DFB4 renormalisation, receiver from \$RECEIVER\_CONFIG\_CSV. Not in inspecta/bin: built in sdhdf\_tools/rpfits2sdhdf.
+RPFITS to SDHDF 4.0 (Parkes legacy data): per-dump J2000 positions from the RPFITS u,v, system temperature (legacy\_tsys) and signal/reference flags (legacy\_obstype) for sdhdf\_referenced, the calparam.dat cal values that set its K/Jy scale (legacy\_calparam), DFB3/DFB4 renormalisation, receiver from \$RECEIVER\_CONFIG\_CSV. Not in inspecta/bin: built in sdhdf\_tools/rpfits2sdhdf.
 \begin{lstlisting}
 Usage: rpfits2sdhdf <infile.rpf> <outfile.hdf | outdir/>
   If the 2nd argument is a directory, the output filename is

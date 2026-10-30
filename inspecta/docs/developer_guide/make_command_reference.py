@@ -96,6 +96,7 @@ EXTERNAL = [
     ("rpfits2sdhdf", os.path.join(TOOLS, "rpfits2sdhdf", "bin", "rpfits2sdhdf"),
      "RPFITS to SDHDF 4.0 (Parkes legacy data): per-dump J2000 positions from the RPFITS u,v, "
      "system temperature (legacy_tsys) and signal/reference flags (legacy_obstype) for sdhdf_referenced, "
+     "the calparam.dat cal values that set its K/Jy scale (legacy_calparam), "
      "DFB3/DFB4 renormalisation, receiver from $RECEIVER_CONFIG_CSV. Not in inspecta/bin: built in "
      "sdhdf_tools/rpfits2sdhdf."),
     ("sdhdf_grid", os.path.join(TOOLS, "sdhdf_grid", ".venv", "bin", "sdhdf_grid"),
