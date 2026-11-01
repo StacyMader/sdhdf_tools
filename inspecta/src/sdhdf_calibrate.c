@@ -43,6 +43,8 @@
 #define CAL_OUTLIER_FRAC 0.1     // ... and an outlier must also differ by 10% of the (AA+BB)/2 level
 
 int calFlag = 1;                 // flag bad noise source channels (-noCalFlag turns this off)
+double crossCohMin = 0.5;        // noise source cross-term coherence below which the cross terms are not used
+int forceCross = 0;              // -forceCross: use the cross terms whatever their coherence
 
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity);
 
@@ -68,6 +70,12 @@ void help()
   printf("                  running median of AA, BB, Re or Im (and by > 10%% of the level) are replaced by\n");
   printf("                  interpolation between the nearest good channels. With fewer than a quarter of\n");
   printf("                  the channels good, the band is flagged\n");
+  printf("-crossMin <x>     Minimum coherence |AB_cal|/sqrt(AA_cal BB_cal) of the noise source (median over the\n");
+  printf("                  band, default 0.5; normally ~0.99). Below it the cross terms are unusable (e.g. UWL\n");
+  printf("                  sub-bands 16, 18-21 at MJD 59623-59695): AA and BB are calibrated without them\n");
+  printf("                  (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is\n");
+  printf("                  printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation\n");
+  printf("-forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)\n");
   printf("-opacity          Apply ITU-R P.676 atmospheric opacity correction using\n");
   printf("                  ground weather recorded in the file (skipped with a\n");
   printf("                  warning where weather data is unavailable, e.g. older\n");
@@ -237,6 +245,10 @@ int main(int argc,char *argv[])
 	sscanf(argv[++i],"%d",&fluxCalMethod);
       else if (strcasecmp(argv[i],"-noCalFlag")==0)
 	calFlag=0;
+      else if (strcasecmp(argv[i],"-crossMin")==0)
+	sscanf(argv[++i],"%lf",&crossCohMin);
+      else if (strcasecmp(argv[i],"-forceCross")==0)
+	forceCross=1;
       else if (strcasecmp(argv[i],"-polcalMethod")==0)
 	sscanf(argv[++i],"%d",&polCalMethod);
       else if (strcmp(argv[i],"-fluxcal")==0 || strcmp(argv[i],"-scal")==0)
@@ -604,6 +616,42 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  meanPolValRe /= (double)meanPolValN;
 	  meanPolValIm /= (double)meanPolValN;
 	  printf("pol values mean = %g, %g, %g, %g from %d points\n",meanPolValAA,meanPolValBB,meanPolValRe,meanPolValIm,meanPolValN);
+
+	  // Coherence of the noise source between the two pols, median over the in-band cal channels.
+	  // Normally ~0.99; ~0 when the cross-pol data are corrupt. Then |AB_cal|^2 ~ 0 blows up the
+	  // stabilised cross terms and the feed rotation turns them into large opposite errors in AA and BB
+	  int crossBad = 0;
+	  {
+	    float *coh = (float *)malloc(sizeof(float)*load_nchanCal);
+	    int nCoh = 0;
+	    for (i=0;i<load_nchanCal;i++)
+	      {
+		if (load_calFreq[i] > inFile->beam[b].bandData[j].astro_data.freq[0] &&
+		    load_calFreq[i] < inFile->beam[b].bandData[j].astro_data.freq[inFile->beam[b].bandHeader[j].nchan-1] &&
+		    load_calAA[i] > 0 && load_calBB[i] > 0)
+		  coh[nCoh++] = sqrt(pow(load_calRe[i],2)+pow(load_calIm[i],2))/sqrt(load_calAA[i]*load_calBB[i]);
+	      }
+	    if (nCoh > 0)
+	      {
+		float medCoh;
+		qsort(coh,nCoh,sizeof(float),cmpFloat);
+		medCoh = (nCoh%2) ? coh[nCoh/2] : 0.5*(coh[nCoh/2-1]+coh[nCoh/2]);
+		printf("Noise source cross-term coherence (median of %d channels) = %.4f\n",nCoh,medCoh);
+		if (medCoh < crossCohMin)
+		  {
+		    if (forceCross)
+		      printf("WARNING: %s %s: noise source cross-term coherence %.4f < %g, but used (-forceCross): per-pol AA/BB and the cross terms will be wrong\n",
+			     fname,inFile->beam[b].bandHeader[j].label,medCoh,crossCohMin);
+		    else
+		      {
+			crossBad = 1;
+			printf("WARNING: %s %s: noise source cross-term coherence %.4f < %g: cross terms not used, cross-pol outputs set to 0 (AA+BB unaffected)\n",
+			       fname,inFile->beam[b].bandHeader[j].label,medCoh,crossCohMin);
+		      }
+		  }
+	      }
+	    free(coh);
+	  }
 	  TKcmonot(load_nchanCal,load_calFreq,load_calAA,interpCoeff_AA);
 	  TKcmonot(load_nchanCal,load_calFreq,load_calBB,interpCoeff_BB);
 	  TKcmonot(load_nchanCal,load_calFreq,load_calRe,interpCoeff_Re);
@@ -711,12 +759,12 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  //		  printf("testCAL: %g %g\n",freq,(pow(cal_rab,2)+pow(cal_iab,2))/cal_aa/cal_bb);
 		  
 		  // Stabilise the data set using the noise source		  
-		  if (stabiliseType==1 || stabiliseType == 2)
+		  if (stabiliseType==1 || stabiliseType == 2 || crossBad)
 		    {
 		      stabilised_aa = measured_aa/cal_aa;
 		      stabilised_bb = measured_bb/cal_bb;
 		    }
-		  else if (stabiliseType==3) // Using gain from AB
+		  else if (stabiliseType==3) // Using gain from AB (not with unusable cross terms: above)
 		    {
 		      stabilised_aa = measured_aa*cal_bb/(pow(cal_rab,2)+pow(cal_iab,2));
 		      stabilised_bb = measured_bb*cal_aa/(pow(cal_rab,2)+pow(cal_iab,2));
@@ -731,6 +779,8 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  
 		  stabilised_rab = (measured_rab*cal_rab + measured_iab*cal_iab)/stabilise_normFactor;
 		  stabilised_iab = (measured_iab*cal_rab - measured_rab*cal_iab)/stabilise_normFactor;
+		  if (crossBad) // no usable cross terms: rotate AA and BB alone
+		    stabilised_rab = stabilised_iab = 0;
 
 		  {
 		    // The calibration channel this frequency falls in: flag the astronomy
@@ -780,6 +830,8 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  final_bb  = fluxScale*creal(finalJ[1][1]);
 		  final_rab = fluxScale*creal(finalJ[1][0]);
 		  final_iab = fluxScale*cimag(finalJ[0][1]);
+		  if (crossBad)
+		    final_rab = final_iab = 0;
 		  
 		  out_data[ii+nchan*k*npol]         = final_aa;
 		  out_data[ii+nchan*k*npol+nchan]   = final_bb;
