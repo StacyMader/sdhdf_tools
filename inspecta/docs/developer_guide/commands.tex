@@ -416,6 +416,12 @@ Command line arguments:
                   running median of AA, BB, Re or Im (and by > 10% of the level) are replaced by
                   interpolation between the nearest good channels. With fewer than a quarter of
                   the channels good, the band is flagged
+-crossMin <x>     Minimum coherence |AB_cal|/sqrt(AA_cal BB_cal) of the noise source (median over the
+                  band, default 0.5; normally ~0.99). Below it the cross terms are unusable (e.g. UWL
+                  sub-bands 16, 18-21 at MJD 59623-59695): AA and BB are calibrated without them
+                  (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is
+                  printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation
+-forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)
 -opacity          Apply ITU-R P.676 atmospheric opacity correction using
                   ground weather recorded in the file (skipped with a
                   warning where weather data is unavailable, e.g. older

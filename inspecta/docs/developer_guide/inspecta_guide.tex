@@ -156,6 +156,13 @@ comparison with pyspot, \textasciitilde 40\,min). They are kept in a separate re
 \cmd{sdhdf\_beamFit -csvTmb} on the day's 1934-638 cross scans gives 1/$\eta_{MB}$ per band and
 polarisation, applied with \cmd{sdhdf\_fluxScale -unit K}.
 
+\paragraph{Noise-source cross terms.} \cmd{sdhdf\_calibrate} prints the coherence
+$|AB_{cal}|/\sqrt{AA_{cal}BB_{cal}}$ of the noise source for each band (normally $\sim$0.99).
+Where it is below \cmd{-crossMin} (0.5), e.g.\ UWL sub-bands 16 and 18--21 at MJD 59623--59695
+(cross-pol data corrupt, \cmd{historyLog}), the cross terms are not used: AA and BB are
+calibrated without them and the cross-pol outputs are 0. AA+BB is unaffected; per-pol AA and BB
+then assume no linear polarisation, and Stokes Q, U, V are not available.
+
 \paragraph{RPFITS (legacy backends).} \cmd{rpfits2sdhdf}, then \cmd{sdhdf\_referenced}
 ((S$-$R)/R$\times$Tsys from the file's own reference dumps), \cmd{sdhdf\_fluxScale} with factors
 from \cmd{sdhdf\_beamFit} on a calibrator or planet observed in the same setup. The RPFITS
