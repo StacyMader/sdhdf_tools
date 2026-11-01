@@ -76,6 +76,15 @@ void help()
   printf("                  (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is\n");
   printf("                  printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation\n");
   printf("-forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)\n");
+  printf("-fluxcalMethod <n> Flux cal across frequency: 0 = nearest channel, 1 = spline (default), 2 = band mean\n");
+  printf("-polcalMethod <n> Noise source across frequency: 0 = nearest channel, 1 = spline (default),\n");
+  printf("                  2 = band mean, 3 = linear fit\n");
+  printf("-s <n>            Stabilisation by the noise source: 1 = AA/AA_cal, BB/BB_cal, cross terms /|AB_cal|^2\n");
+  printf("                  (default); 2 = cross terms /(|AB_cal| sqrt(AA_cal BB_cal)); 3 = AA, BB gains from AB_cal\n");
+  printf("-p <n>            Number of output polarisations: not implemented, all are written (warning)\n");
+  printf("-norm             Rescale the flux cal by the astronomy/noise-source channel and dump ratio\n");
+  printf("                  (needs -tdumpAstro <s> and -nchanAstro <n>)\n");
+  printf("-v, -V            Verbose; -V also writes sdhdf_calibrate.fluxcalInput and .interpolations\n");
   printf("-opacity          Apply ITU-R P.676 atmospheric opacity correction using\n");
   printf("                  ground weather recorded in the file (skipped with a\n");
   printf("                  warning where weather data is unavailable, e.g. older\n");
@@ -198,6 +207,7 @@ int main(int argc,char *argv[])
   int verbose=0;
   int stabiliseType=1;
   int out_npol = 4;
+  int setNpol = 0;
   char fluxCalFile[1024] = "auto";
   int tcal=0; // Using Scal if 0, or Tcal = 1
   int fluxCalMethod = 1; // 0 = closest, 1 = spline, 2 = average
@@ -256,10 +266,18 @@ int main(int argc,char *argv[])
       else if (strcmp(argv[i],"-s")==0)
 	sscanf(argv[++i],"%d",&stabiliseType);
       else if (strcmp(argv[i],"-p")==0)
-	sscanf(argv[++i],"%d",&out_npol);
+	{sscanf(argv[++i],"%d",&out_npol); setNpol=1;}
       else
-	strcpy(fname[nFiles++],argv[i]);      
+	{
+	  if (nFiles >= MAX_FILES)
+	    {printf("ERROR: too many input files (max %d)\n",MAX_FILES); exit(1);}
+	  if (strlen(argv[i]) >= MAX_STRLEN)
+	    {printf("ERROR: file name too long (max %d characters): %s\n",MAX_STRLEN-1,argv[i]); exit(1);}
+	  strcpy(fname[nFiles++],argv[i]);
+	}
     }
+  if (setNpol)
+    printf("WARNING: -p %d ignored: reducing the number of output polarisations is not implemented; all are written\n",out_npol);
   printf("Processing: %d files\n",nFiles);
   for (i=0;i<nFiles;i++)
     {
@@ -727,6 +745,8 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		    {
 		      int iCal;
 		      iCal = (int)((freq - load_calFreq[0])/(load_calFreq[1]-load_calFreq[0])+0.5); // Assuming equally spaced cal sampling
+		      if (iCal < 0) iCal = 0;
+		      else if (iCal >= load_nchanCal) iCal = load_nchanCal-1;
 		      cal_aa = load_calAA[iCal];
 		      cal_bb = load_calBB[iCal];
 		      cal_rab = load_calRe[iCal];

@@ -422,6 +422,15 @@ Command line arguments:
                   (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is
                   printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation
 -forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)
+-fluxcalMethod <n> Flux cal across frequency: 0 = nearest channel, 1 = spline (default), 2 = band mean
+-polcalMethod <n> Noise source across frequency: 0 = nearest channel, 1 = spline (default),
+                  2 = band mean, 3 = linear fit
+-s <n>            Stabilisation by the noise source: 1 = AA/AA_cal, BB/BB_cal, cross terms /|AB_cal|^2
+                  (default); 2 = cross terms /(|AB_cal| sqrt(AA_cal BB_cal)); 3 = AA, BB gains from AB_cal
+-p <n>            Number of output polarisations: not implemented, all are written (warning)
+-norm             Rescale the flux cal by the astronomy/noise-source channel and dump ratio
+                  (needs -tdumpAstro <s> and -nchanAstro <n>)
+-v, -V            Verbose; -V also writes sdhdf_calibrate.fluxcalInput and .interpolations
 -opacity          Apply ITU-R P.676 atmospheric opacity correction using
                   ground weather recorded in the file (skipped with a
                   warning where weather data is unavailable, e.g. older

@@ -324,9 +324,9 @@ int sdhdf_loadFlags2Array(sdhdf_fileStruct *inFile,int beam,int band,unsigned ch
   float *allData;
   hsize_t dims[2];
 
+  sprintf(dataName,"%s/%s/astronomy_data/flags",inFile->beamHeader[beam].label,inFile->beam[beam].bandHeader[band].label);
   if (sdhdf_checkGroupExists(inFile,dataName)==0)
-    {      
-      sprintf(dataName,"%s/%s/astronomy_data/flags",inFile->beamHeader[beam].label,inFile->beam[beam].bandHeader[band].label);      
+    {
       dataset_id   = H5Dopen2(inFile->fileID,dataName,H5P_DEFAULT);
       inFile->beam[beam].bandData[band].nAstro_obsHeaderAttributes_freq = sdhdf_getNattributes(inFile,dataName);
       

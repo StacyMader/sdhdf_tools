@@ -169,13 +169,21 @@ int main(int argc,char *argv[])
 	}
       else if (strcasecmp(argv[i],"-flag")==0)
 	{
+	  if (nManualRFI >= MAX_RFI)
+	    {printf("ERROR: too many -flag ranges (max %d)\n",MAX_RFI); exit(1);}
 	  manual_rfi[nManualRFI].type=1;
 	  sscanf(argv[++i],"%lf",&(manual_rfi[nManualRFI].f0));
 	  sscanf(argv[++i],"%lf",&(manual_rfi[nManualRFI].f1));
 	  nManualRFI++;
 	}
       else
-	strcpy(fname[nFiles++],argv[i]);
+	{
+	  if (nFiles >= MAX_FILES)
+	    {printf("ERROR: too many input files (max %d)\n",MAX_FILES); exit(1);}
+	  if (strlen(argv[i]) >= MAX_STRLEN)
+	    {printf("ERROR: file name too long (max %d characters): %s\n",MAX_STRLEN-1,argv[i]); exit(1);}
+	  strcpy(fname[nFiles++],argv[i]);
+	}
     }
 
   if (fromFlag==1)
@@ -427,7 +435,8 @@ void flagPersistentRFI(sdhdf_fileStruct *inFile,sdhdf_rfi *rfi,int nRFI,int b,in
     {
       // Is this RFI within the band?
       if ((rfi[k].f0 > inFile->beam[b].bandHeader[i].f0 && rfi[k].f0 < inFile->beam[b].bandHeader[i].f1)
-	  || (rfi[k].f1 > inFile->beam[b].bandHeader[i].f0 && rfi[k].f1 < inFile->beam[b].bandHeader[i].f1))
+	  || (rfi[k].f1 > inFile->beam[b].bandHeader[i].f0 && rfi[k].f1 < inFile->beam[b].bandHeader[i].f1)
+	  || (rfi[k].f0 <= inFile->beam[b].bandHeader[i].f0 && rfi[k].f1 >= inFile->beam[b].bandHeader[i].f1)) // or covers the whole band
 	{
 	  // Now zap from each sub-band
 	  printf("Processing persistent RFI: %s (%g to %g)\n",rfi[k].description,rfi[k].f0,rfi[k].f1);
@@ -464,7 +473,8 @@ void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rf
     {
       // Is this RFI within the band?
       if ((transient_rfi[k].f0 > inFile->beam[b].bandHeader[i].f0 && transient_rfi[k].f0 < inFile->beam[b].bandHeader[i].f1)
-	  || (transient_rfi[k].f1 > inFile->beam[b].bandHeader[i].f0 && transient_rfi[k].f1 < inFile->beam[b].bandHeader[i].f1))
+	  || (transient_rfi[k].f1 > inFile->beam[b].bandHeader[i].f0 && transient_rfi[k].f1 < inFile->beam[b].bandHeader[i].f1)
+	  || (transient_rfi[k].f0 <= inFile->beam[b].bandHeader[i].f0 && transient_rfi[k].f1 >= inFile->beam[b].bandHeader[i].f1)) // or covers the whole band
 	{
 	  // Now zap from each sub-band
 	  printf("Checking transient RFI: %s comparing %g -> %g with %g -> %g, type = %d\n",transient_rfi[k].description,
@@ -494,8 +504,9 @@ void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rf
 		      n2 ++;
 		    }
 		}
-	      if (transient_rfi[k].type == 2) v1/=(double)n1;
-	      v2/=(double)n2; // SHOULD CHECK n2 > 0 --- FIX ME
+	      if (n2 == 0) continue; // no comparison channels in this dump
+	      if (transient_rfi[k].type == 2 && n1 > 0) v1/=(double)n1;
+	      v2/=(double)n2;
 	      
 	      
 	      if (v1 > transient_rfi[k].threshold*v2)
@@ -561,12 +572,13 @@ void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i)
 	  if (j2 > inFile->beam[b].bandHeader[i].nchan) j2 = inFile->beam[b].bandHeader[i].nchan;
 	  if (j3 > inFile->beam[b].bandHeader[i].nchan) j3 = inFile->beam[b].bandHeader[i].nchan;
 	  
-	  // Need to account for flagged channels ** FIX ME
+	  // Flagged channels are left out of the comparison windows
 	  n1 = n2 = 0;
 	  v2 = v3 = 0;
 
 	  for (k=j0;k<j1;k++)
 	    {
+	      if (inFile->beam[b].bandData[i].astro_data.flag[k+s*inFile->beam[b].bandHeader[i].nchan]) continue;
 	      sumPol = (inFile->beam[b].bandData[i].astro_data.pol1[k+s*inFile->beam[b].bandHeader[i].nchan] 
 			+ inFile->beam[b].bandData[i].astro_data.pol2[k+s*inFile->beam[b].bandHeader[i].nchan]);
 	      v2 += sumPol;
@@ -575,12 +587,14 @@ void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i)
 	    }
 	  for (k=j2;k<j3;k++)
 	    {
+	      if (inFile->beam[b].bandData[i].astro_data.flag[k+s*inFile->beam[b].bandHeader[i].nchan]) continue;
 	      sumPol = (inFile->beam[b].bandData[i].astro_data.pol1[k+s*inFile->beam[b].bandHeader[i].nchan] 
 			+ inFile->beam[b].bandData[i].astro_data.pol2[k+s*inFile->beam[b].bandHeader[i].nchan]);
 	      v2 += sumPol;
 	      v3 += pow(sumPol,2);
 	      n1++;
 	    }
+	  if (n1 == 0) continue; // no unflagged channels either side
 	  mean = v2/(double)n1;
 	  sdev = sqrt(1./(double)n1*v3 - pow(1.0/(double)n1 * v2,2));
 	  //	  printf("CHECKING NARROW: %g %g %g %d (V2 = %g, %g)\n",v1,mean,sdev,n1,v2,v3);
