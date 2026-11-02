@@ -429,6 +429,16 @@ Command line arguments:
                   (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is
                   printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation
 -forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)
+-polcal <file>    Cross-term phase error to remove: text rows 'freq_MHz psi_deg' (# comments),
+                  increasing frequency, linearly interpolated. AB is multiplied by exp(-i psi) after
+                  the noise-source division (receptor frame). psi is the noise source's circular
+                  polarisation (assumed zero otherwise): ~-15 deg at 3.8 GHz (tracks of a polarised
+                  source, 2020-01-30). Only affects U and V
+-perPolFlux       Scale AA and BB each by its own noise-source flux density (or temperature, -tcal)
+                  from the table, and AB by their geometric mean, instead of all by the mean of the
+                  two. The tables' AA/BB ratio is the differential gain between the noise source and
+                  the sky: without this, unpolarised sources leak into Q (AA-BB) by up to ~13% at
+                  3.8 GHz and ~20% at 4 GHz. Stokes I changes only at second order
 -fluxcalMethod <n> Flux cal across frequency: 0 = nearest channel, 1 = spline (default), 2 = band mean
 -polcalMethod <n> Noise source across frequency: 0 = nearest channel, 1 = spline (default),
                   2 = band mean, 3 = linear fit

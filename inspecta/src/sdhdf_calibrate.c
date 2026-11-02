@@ -45,6 +45,21 @@
 int calFlag = 1;                 // flag bad noise source channels (-noCalFlag turns this off)
 double crossCohMin = 0.5;        // noise source cross-term coherence below which the cross terms are not used
 int forceCross = 0;              // -forceCross: use the cross terms whatever their coherence
+// -polcal <file>: cross-term phase error psi (deg) against frequency (MHz), e.g. from tracks of a
+// polarised source; AB is multiplied by exp(-i psi) after the noise-source division
+#define MAX_POLCAL 65536
+int nPolcal = 0;
+double polcalFreq[MAX_POLCAL],polcalPsi[MAX_POLCAL];
+double polcalPsiAt(double f)
+{
+  int lo=0,hi=nPolcal-1,mid;
+  if (nPolcal==0) return 0;
+  if (f <= polcalFreq[0]) return polcalPsi[0];
+  if (f >= polcalFreq[hi]) return polcalPsi[hi];
+  while (hi-lo > 1) { mid=(lo+hi)/2; if (polcalFreq[mid] > f) hi=mid; else lo=mid; }
+  return polcalPsi[lo] + (polcalPsi[hi]-polcalPsi[lo])*(f-polcalFreq[lo])/(polcalFreq[hi]-polcalFreq[lo]);
+}
+int perPolFlux = 0;              // -perPolFlux: scale AA and BB by their own S_cal (T_cal), not by the mean
 
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity);
 
@@ -76,6 +91,16 @@ void help()
   printf("                  (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is\n");
   printf("                  printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation\n");
   printf("-forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)\n");
+  printf("-polcal <file>    Cross-term phase error to remove: text rows 'freq_MHz psi_deg' (# comments),\n");
+  printf("                  increasing frequency, linearly interpolated. AB is multiplied by exp(-i psi) after\n");
+  printf("                  the noise-source division (receptor frame). psi is the noise source's circular\n");
+  printf("                  polarisation (assumed zero otherwise): ~-15 deg at 3.8 GHz (tracks of a polarised\n");
+  printf("                  source, 2020-01-30). Only affects U and V\n");
+  printf("-perPolFlux       Scale AA and BB each by its own noise-source flux density (or temperature, -tcal)\n");
+  printf("                  from the table, and AB by their geometric mean, instead of all by the mean of the\n");
+  printf("                  two. The tables' AA/BB ratio is the differential gain between the noise source and\n");
+  printf("                  the sky: without this, unpolarised sources leak into Q (AA-BB) by up to ~13%% at\n");
+  printf("                  3.8 GHz and ~20%% at 4 GHz. Stokes I changes only at second order\n");
   printf("-fluxcalMethod <n> Flux cal across frequency: 0 = nearest channel, 1 = spline (default), 2 = band mean\n");
   printf("-polcalMethod <n> Noise source across frequency: 0 = nearest channel, 1 = spline (default),\n");
   printf("                  2 = band mean, 3 = linear fit\n");
@@ -257,6 +282,29 @@ int main(int argc,char *argv[])
 	sscanf(argv[++i],"%d",&fluxCalMethod);
       else if (strcasecmp(argv[i],"-noCalFlag")==0)
 	calFlag=0;
+      else if (strcasecmp(argv[i],"-polcal")==0)
+	{
+	  FILE *fp;
+	  char line[4096];
+	  double f,p;
+	  if (i+1 >= argc) { printf("ERROR: -polcal needs a file name\n"); exit(1); }
+	  if (!(fp = fopen(argv[++i],"r"))) { printf("ERROR: cannot open -polcal file %s\n",argv[i]); exit(1); }
+	  while (fgets(line,4096,fp))
+	    {
+	      if (line[0]=='#') continue;
+	      if (sscanf(line,"%lf %lf",&f,&p)==2 && isfinite(f) && isfinite(p) && nPolcal < MAX_POLCAL)
+		{
+		  if (nPolcal > 0 && f <= polcalFreq[nPolcal-1]) { printf("ERROR: -polcal file %s: frequencies must increase\n",argv[i]); exit(1); }
+		  polcalFreq[nPolcal] = f; polcalPsi[nPolcal++] = p*M_PI/180.0;
+		}
+	    }
+	  fclose(fp);
+	  if (nPolcal==0) { printf("ERROR: no 'freq_MHz psi_deg' rows in -polcal file %s\n",argv[i]); exit(1); }
+	  printf("Polarisation calibration %s: cross-term phase error at %d frequencies, %.1f-%.1f MHz\n",
+		 argv[i],nPolcal,polcalFreq[0],polcalFreq[nPolcal-1]);
+	}
+      else if (strcasecmp(argv[i],"-perPolFlux")==0)
+	perPolFlux = 1;
       else if (strcasecmp(argv[i],"-crossMin")==0)
 	sscanf(argv[++i],"%lf",&crossCohMin);
       else if (strcasecmp(argv[i],"-forceCross")==0)
@@ -860,6 +908,24 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  if (verbose==2)
 		    {
 		      fprintf(debugOut1,"%.6f %g %g %g %g %g %g\n",freq,fluxValAA,fluxValBB,cal_aa,cal_bb,cal_rab,cal_iab);
+		    }
+		  // -perPolFlux: each receptor on its own noise-source scale (S_cal,AA or S_cal,BB; T_cal with
+		  // -tcal) instead of the common (AA+BB)/2. Removes the differential gain between the noise
+		  // source and the sky (I leaking into AA-BB: ~13% at 3.8 GHz); AA+BB changes only at second order
+		  if (perPolFlux && fluxValAA > 0 && fluxValBB > 0)
+		    {
+		      double sum = fluxValAA + fluxValBB;
+		      stabilised_aa  *= 2*fluxValAA/sum;
+		      stabilised_bb  *= 2*fluxValBB/sum;
+		      stabilised_rab *= 2*sqrt(fluxValAA*fluxValBB)/sum;
+		      stabilised_iab *= 2*sqrt(fluxValAA*fluxValBB)/sum;
+		    }
+		  if (nPolcal > 0) // remove the cross-term phase error psi: AB -> AB exp(-i psi)
+		    {
+		      double ps = polcalPsiAt(freq);
+		      double r0 = stabilised_rab, i0 = stabilised_iab;
+		      stabilised_rab =  r0*cos(ps) + i0*sin(ps);
+		      stabilised_iab = -r0*sin(ps) + i0*cos(ps);
 		    }
 		  // Form Jones matrix
 		  sdhdf_complex_matrix_2x2(rho,stabilised_aa,stabilised_rab-I*stabilised_iab,
