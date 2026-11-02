@@ -86,7 +86,7 @@ and weights of integration time $\times$ channel bandwidth.
 \cmd{rpfits2sdhdf} output). Medusa data before MJD 59416 (2021-07-21) are not normalised by
 the number of hits: the astronomy and noise-source streams are on different scales, so absolute
 temperatures from those files are only valid against a calibrator observed the same day.
-Apollo (from 2025-04-06) records \cmd{CAL\_DUTY\_CYCLE} = 0.139 in
+Some Apollo files (seen in 2026-10; files from 2025-11 and 2026-06 record 0.5 and are correct) record \cmd{CAL\_DUTY\_CYCLE} = 0.139 in
 \cmd{configuration/instrument\_configuration} while the noise source runs at the scheduled 50\%
 (\cmd{metadata/schedule}, \cmd{cal.duty\_cycle}), and splits the noise-source data with the
 recorded value: the off data contain a fraction $\beta=(D-d)/(1-d)=0.419$ of the on phase.
