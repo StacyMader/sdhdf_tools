@@ -25,6 +25,8 @@
 #include <time.h>
 #include <sys/utsname.h>
 
+int sdhdf_quietWarnings = 0;   // see inspecta.h
+
 void sdhdf_loadConfig(sdhdf_fileStruct *inFile);
 
 void sdhdf_storeArguments(char *args,int maxLen,int argc,char *argv[])
@@ -1053,10 +1055,10 @@ void sdhdf_loadObsHeader(sdhdf_fileStruct *inFile,int type)
 
 		// (once per file, not for every band)
 		static char warnedFile[MAX_STRLEN]="";
-		if (!(haveTemp && havePress && haveHumid) && strcmp(warnedFile,inFile->fname)!=0)
+		if (!(haveTemp && havePress && haveHumid) && strcmp(warnedFile,inFile->fname)!=0 && !sdhdf_quietWarnings)
 		  {
 		    strcpy(warnedFile,inFile->fname);
-		    printf("WARNING: [%s] weather data (temperature/pressure/humidity) not fully available -- this looks like an older SDHDF file that did not record it. Opacity correction will be skipped where affected.\n",inFile->fname);
+		    fprintf(stderr,"WARNING: [%s] weather data (temperature/pressure/humidity) not fully available -- this looks like an older SDHDF file that did not record it. Opacity correction will be skipped where affected.\n",inFile->fname);
 		  }
 	      }
 

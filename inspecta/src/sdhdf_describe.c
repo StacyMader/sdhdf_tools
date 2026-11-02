@@ -47,6 +47,8 @@ void help()
   printf("-cdump            Provide spectral dump information for the calibrator source\n");
   printf("-dump             Provide spectral dump information\n");
   printf("-history          Provide history information\n");
+  printf("-q                Quiet: do not print the per-file warnings (e.g. no weather in older files).\n");
+  printf("                  These go to stderr anyway, so 2>/dev/null also removes them\n");
   printf("-sb <band>        Select band identifier (default = 0)\n");
   printf("-software         Provide software information\n");
 
@@ -105,6 +107,8 @@ int main(int argc,char *argv[])
 	calInfo=1;
       else if (strcmp(argv[i],"-cdump")==0)
 	showCalDump=1;
+      else if (strcmp(argv[i],"-q")==0)
+	sdhdf_quietWarnings = 1;
       else if (strcmp(argv[i],"-history")==0)
 	showHistory=1;
       else if (strcmp(argv[i],"-software")==0)

@@ -160,6 +160,7 @@ typedef struct baselineFitStruct {
 // Function definitions
 
 // File input/output
+extern int sdhdf_quietWarnings;   // 1: the library does not print its per-file warnings (e.g. no weather)
 void sdhdf_initialiseFile(sdhdf_fileStruct *inFile);
 int  sdhdf_openFile(char *fname,sdhdf_fileStruct *inFile,int openType);
 void sdhdf_closeFile(sdhdf_fileStruct *inFile);
