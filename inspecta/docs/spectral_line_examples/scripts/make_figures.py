@@ -154,4 +154,27 @@ ax2.set_ylabel("T$_A$ (K)")
 ax2.set_xlim(-20, 25)
 fig.subplots_adjust(wspace=0.45)
 save(fig, "map_h2o.pdf")
+# Example 9: UWL map of 1934-638 in the Az/El frame, two bands, in dB below the peak
+if os.path.exists(f"{W}/ex09/map1934_SB0.fits"):
+    fig, axs = plt.subplots(1, 2, figsize=(7.2, 3.3))
+    for ax, band, label in zip(axs, ("SB0", "SB7"), ("1344-1472 MHz", "2240-2368 MHz")):
+        h = fits.open(f"{W}/ex09/map1934_{band}.fits")[0]
+        d = h.data.squeeze().astype(float)
+        img = np.nanmedian(np.where(np.isfinite(d) & (d != 0), d, np.nan), axis=0)
+        ny, nx = img.shape
+        x0 = (1 - h.header["CRPIX1"]) * h.header["CDELT1"] * 60
+        x1 = (nx - h.header["CRPIX1"]) * h.header["CDELT1"] * 60
+        y0 = (1 - h.header["CRPIX2"]) * h.header["CDELT2"] * 60
+        y1 = (ny - h.header["CRPIX2"]) * h.header["CDELT2"] * 60
+        db = 10 * np.log10(np.clip(img / np.nanmax(img), 1e-3, None))
+        im = ax.imshow(db, origin="lower", extent=(x0, x1, y0, y1), cmap="viridis", vmin=-25, vmax=0)
+        ax.contour(db, levels=[-20, -10, -3], colors="w", linewidths=0.5, origin="lower", extent=(x0, x1, y0, y1))
+        ax.set_xlim(-60, 60)
+        ax.set_ylim(-60, 60)
+        ax.set_title(label, fontsize=9)
+        ax.set_xlabel("cross-elevation offset (arcmin)")
+    axs[0].set_ylabel("elevation offset (arcmin)")
+    fig.colorbar(im, ax=axs, label="dB below the peak", shrink=0.85)
+    save(fig, "map_1934.pdf")
+
 print("figures written to", OUT)

@@ -16,6 +16,7 @@ export PY=${PY:-$HOME/Home/git/atnf-pkspoint/.venv/bin/python}
 export UWL=${UWL:-/Volumes/MURRIYANG_1/p798/uwl/2022}           # P798 UWL session 2022-10-18 (Medusa, SDHDF v2.8)
 export VENUS=${VENUS:-$HOME/Home/git/atnf-pkspoint/data}        # P960 UWL Venus scans 2026-10-16 (Apollo, SDHDF v4.0)
 export RPF13=${RPF13:-/Volumes/MURRIYANG_1/RCrA/Parkes/13mm}    # P706 13mm RPFITS, 2010 (DFB3)
+export MAP1934=${MAP1934:-/Volumes/TEST_1/beammodel/1934-638/uwl}  # P960 UWL map of 1934-638 2026-06-23 (Apollo, SDHDF v4.0)
 
 export WORK=${WORK:-$HOME/sdhdf_examples}
 mkdir -p $WORK

@@ -417,6 +417,54 @@ Example~6. A two-component Gaussian is only a description of the profile; the br
 component also takes up any baseline error over the 120\,km/s fitted.
 
 %======================================================================
+\section{Example 9 (SDHDF): an on-the-fly UWL map of PKS 1934$-$638}
+
+P960 mapped 1934$-$638 on 2026-06-23 with the Apollo backend: 212 rows of 110\,s with
+0.25\,s dumps, 106 along RA and 106 along Dec (a basket-weave, covered twice), 3.1\,$\times$
+3.0\,deg with rows 3.4$'$ apart. Two sub-bands are mapped, 1344--1472 and 2240--2368\,MHz.
+Each row is calibrated to Jy, and the median of its first and last 40 dumps (10\,s, more
+than 1\,deg from the source) is subtracted from every dump. The rows are gridded in offsets
+from the J2000 position of the source in the Az/El frame: \cmd{sdhdf\_grid} rotates each dump's
+offset by its parallactic angle, so the beam stays fixed while the sky turns, which is the
+frame for a beam map.
+
+\lstinputlisting[firstline=5]{scripts/ex09_map_uwl.sh}
+
+\begin{lstlisting}[language={}]
+uwl_260623_135629
+uwl_260623_135855
+map1934_SB0.fits: 114 channels around 1408 MHz; peak 14.71 Jy/beam; Gaussian fit: peak 15.28, FWHM 16.03' x 16.00' (HLON, HLAT), centre (-9", -52"); rms away from the source 0.118
+map1934_SB7.fits: 56 channels around 2304 MHz; peak 11.07 Jy/beam; Gaussian fit: peak 11.58, FWHM 10.61' x 10.62' (HLON, HLAT), centre (-12", -47"); rms away from the source 0.095
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/map_1934.pdf}
+\caption{PKS 1934$-$638 in the Az/El frame (offsets from its J2000 position), the median over
+the unflagged channels of each sub-band, in dB below the peak; contours at $-3$, $-10$ and
+$-20$\,dB.}\label{fig:map1934}
+\end{figure}
+
+\paragraph{Notes.}
+\begin{itemize}
+\item \textbf{Flux scale:} the fitted peaks, 15.28\,Jy at 1408\,MHz and 11.58\,Jy at 2304\,MHz,
+  are within $+2.6$ and $-2.0$\% of the Reynolds (1994) model (14.89 and 11.82\,Jy), using the
+  published flux-calibration table of 2026-04-25 (\cmd{-fluxcal auto}).
+\item \textbf{Beam:} the map beam (16.0$'$ and 10.6$'$, circular) is the telescope beam
+  (1.27\,$\lambda/D$ = 14.5$'$ and 8.9$'$) broadened by the gridding. The source lies within
+  1$'$ of the map centre. Sidelobes are below the noise ($-21$\,dB).
+\item \textbf{Bad rows:} two rows have a broadband power jump of 20--75$\times$ in every
+  sub-band while the noise-source step stays normal, and calibrate to thousands of Jy.
+  \cmd{sdhdf\_autoFlag -autoFlagDump} cannot be used to remove them: it flags dumps by their
+  total power, and the 15\,Jy source on a $\sim$35\,Jy system raises that by up to 40\%, so it
+  removes the source too. \cmd{row\_check.py} rejects whole rows whose noise-source OFF level
+  exceeds 3$\times$ the session median.
+\item \textbf{RFI:} the persistent-RFI list flags 72 of the 128 1-MHz channels at
+  2240--2368\,MHz; the band median removes the remaining narrow spikes.
+\item These Apollo files record a 50\% noise-source duty cycle and need no correction (the
+  stored step agrees with the 32-bin profile to 1\%).
+\end{itemize}
+
+%======================================================================
 \section{Limitations and open issues}\label{sec:limits}
 \begin{itemize}
 \item \textbf{Polarisation} (2019 use case~2) is not covered: there is no tool yet for the
@@ -426,8 +474,10 @@ component also takes up any baseline error over the 120\,km/s fitted.
   $-38^\circ$) between 2022-03-23 and 2022-04-14.
 \item \textbf{Rise-to-set} observations (use case~7) are not covered; no such data were
   processed.
-\item \textbf{Mapping with the UWL:} no UWL scanning-map data were in hand. The path is the
-  same as Example~7 after \cmd{sdhdf\_calibrate}, without the time averaging.
+\item \textbf{Line mapping with the UWL} is not shown: Example~9 is a continuum map. For a line,
+  zoom on it before gridding (as in Example~7); baselines from the row ends also remove
+  emission that is extended along the rows (e.g.\ Galactic HI), which needs a reference
+  position instead.
 \item \textbf{704--832\,MHz} is dominated by mobile-phone transmissions: flag it before using
   it for continuum or calibration.
 \item \textbf{The flux-calibration tables} published for 2022-10-16 and this session's own
@@ -446,10 +496,11 @@ component also takes up any baseline error over the 120\,km/s fitted.
 \end{itemize}
 
 \section*{Reproducing this document}
-Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex08\_hi\_uwl.sh} in order (Example~3 needs
+Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex09\_map\_uwl.sh} in order (Example~3 needs
 Example~2, Example~5 needs Example~4, Example~8 needs Example~3), then
 \cmd{\$PY scripts/make\_figures.py figures} and \cmd{latexmk -pdf} in this directory.
 Example~3 reads 14 raw UWL files (54\,GB); the whole set takes about 40 minutes on a laptop
-with the data on an external disk.
+with the data on an external disk. Example~9 reads one sub-band of each of 212 files (a
+quarter of their 355\,GB) and takes about 45 minutes more.
 
 \end{document}
