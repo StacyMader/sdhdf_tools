@@ -612,7 +612,7 @@ subtractions of each scan).}\label{fig:riseset}
   \cmd{-tdumpAstro 29.95} keeps the \cmd{-norm} factor of the original 30\,s dumps.
 \item \textbf{Flux scale:} with the published flux-calibration table and \cmd{-norm}, the source is
   0.996--1.006$\times$ the Reynolds (1994) model from 1.4 to 3.3\,GHz and 1.018 at 3.8\,GHz (1.000 with
-  \cmd{-perPolFlux}, below). Without \cmd{-norm} it would be 21.4$\times$ too low.
+  \cmd{-pcm}, below). Without \cmd{-norm} it would be 21.4$\times$ too low.
 \item \textbf{Gain against elevation:} the ratio changes by less than 0.7\% per 10$^\circ$ in every band;
   the gain curve is flat over 30--59$^\circ$ and needs no correction at these elevations.
   Because the noise source is injected at the feed, a gain change is calibrated out anyway;
@@ -625,41 +625,35 @@ subtractions of each scan).}\label{fig:riseset}
   U/I follow twice the parallactic angle with no constant term: the output is in the sky frame and the
   polarisation is fixed to the receptors. Rotated back to the receptor frame it is almost all in
   AA$-$BB: within $\pm$0.5\% from 1.4 to 2.6\,GHz, 1.7 and 2.8\% at 2.9 and 3.3\,GHz, and 12.5\% at
-  3.8\,GHz. That is a differential gain: the noise source does not divide between the two receptors
-  as unpolarised sky does. The published flux-calibration tables measure it (their S$_{cal}$ for AA
-  and BB, from 1934$-$638, differ by the same ratio: 0.79 at 3.84\,GHz), but by default
-  \cmd{sdhdf\_calibrate} scales both receptors by their mean. \cmd{-perPolFlux} scales each by its own
-  value: rerun with \cmd{CALOPTS=-perPolFlux}, the leakage is $-0.7$ to $-1.1$\% from 1.4 to 3.3\,GHz and
-  0.0\% at 3.8\,GHz. The tables' AA/BB ratio drifts by a few per cent over months below 3\,GHz, so use
-  a table close in time.
-\item \textbf{The noise source's own polarisation.} \cmd{sdhdf\_calibrate} assumes the noise source is
-  100\% linearly polarised at 45$^\circ$ to the receptors: it takes the differential gain from its AA and
-  BB, and sets the phase of its cross term to zero. A circular component (Hobbs et al.\ 2019 report up to
-  $\sim$30\% near 4\,GHz) makes the zero-phase assumption wrong, which rotates a source's U into V; an
-  unpolarised source cannot show it. Tracks of the polarised quasars B0521$-$365 and B0537$-$441 over
-  170--190$^\circ$ of parallactic angle (P960, 2020-01-30) measure it: the phase error is within $\pm5^\circ$
-  below 2.4\,GHz, $-6$ to $-9^\circ$ at 2.7--3.6\,GHz, and $-15$ and $-19^\circ$ at 3.84 and 3.97\,GHz (a
-  circular fraction of 27--35\% of the linear). \cmd{-polcal <file>} removes it, given a table of
-  frequency and phase error; on the B0521$-$365 tracks the U-to-V leakage at 3.84\,GHz drops from 1.1\%
-  to 0.2\% of I. The same tracks give the AA$-$BB leakage of I above to within 1--2\%, so it was stable
-  from 2020-01 to 2021-06. The full calibration (van Straten 2004; Ord et al.\ 2004, Section~2.1) also
-  solves for the feed's own terms; these two options cover the largest.
+  3.8\,GHz.
+\item \textbf{The noise source is not 100\% linearly polarised.} \cmd{sdhdf\_calibrate} assumes by
+  default that it is, at 45$^\circ$ to the receptors: it takes the differential gain from the noise
+  source's AA and BB, and sets the phase of its cross term to zero. At high frequencies the noise
+  source is partly polarised along a receptor (14\% at 3.84\,GHz), which gives the AA$-$BB leakage
+  above, and partly circular (34\% of I at 3.84\,GHz; Hobbs et al.\ 2019), which rotates a source's U into
+  V (a phase error of $\sim$15--20$^\circ$; an unpolarised source cannot show it). The observatory
+  measures the noise source's Stokes parameters and the feed's terms from rise-to-set tracks of
+  PSR J0437$-$4715 with PSRCHIVE (Ord et al.\ 2004, Section~2.1; van Straten 2004), published as
+  \cmd{.pcm} files with the flux-calibration tables (2018-11, 2021-07, 2021-09, 2022-01, 2023-05,
+  2025-03; \cmd{sdhdf\_fetchFluxcal} downloads them). \cmd{sdhdf\_calibrate -pcm auto} uses the one
+  nearest in time: rerun with \cmd{CALOPTS="-pcm auto"}, the AA$-$BB leakage is $-0.5$ to $-1.1$\% in
+  every band (12.5\% $\to$ $-1.1$\% at 3.8\,GHz), and the flux at 3.8\,GHz is 1.000 of the model. On tracks
+  of the polarised quasar B0521$-$365 (P960, 2020-01-30), \cmd{-pcm} removes the U-to-V leakage (its
+  2PA term drops from 1.1\% to 0.1\% of I at 3.84\,GHz) and the instrumental Q/U terms (11--19\% to
+  1--2\% at 3.8--4.0\,GHz). The noise source's polarisation is stable from 2018 to 2025 to a few per
+  cent. The PCM's feed terms (\cmd{-pcmFeed}) change Q, U and V by $\le$1\%; their sign and placement
+  for the UWL are not yet verified, so they are off by default.
 \end{itemize}
 
 %======================================================================
 \section{Limitations and open issues}\label{sec:limits}
 \begin{itemize}
-\item \textbf{Polarisation} (2019 use case~2) is not covered: there is no tool yet for the
-  polarisation calibration of UWL data with the noise source and a polarised calibrator.
-  Where the noise-source cross terms are unusable (2022-02 to 2022-04 at 3.3\,GHz) only AA+BB
-  is calibrated; the 1664\,MHz noise-source cross-term phase also jumped (179$^\circ$ to
-  $-38^\circ$) between 2022-03-23 and 2022-04-14.
-\item \textbf{Instrumental polarisation} is corrected only in part, and only on request:
-  \cmd{sdhdf\_calibrate -perPolFlux} removes the differential gain between the noise source and the
-  sky (I leaking into AA$-$BB, 12.5\% at 3.8\,GHz), and \cmd{-polcal} the cross-term phase error from the
-  noise source's circular polarisation ($-15^\circ$ at 3.8\,GHz); see Example~11. Only one phase-error
-  table exists (2020-01-30), and the feed's own terms are not solved for. For polarisation, subtract
-  the reference before calibrating (Example~11).
+\item \textbf{Polarisation} (2019 use case~2) is covered in part: \cmd{sdhdf\_calibrate -pcm auto} uses
+  the observatory's PSRCHIVE models for the noise source's Stokes parameters (Example~11), which
+  leaves $\sim$1\% instrumental polarisation; the models' feed terms (\cmd{-pcmFeed}) are not yet
+  verified for the UWL. Subtract the reference before calibrating (Example~11). Where the noise-source
+  cross terms are unusable (2022-02 to 2022-04 at 3.3\,GHz) only AA+BB is calibrated; the 1664\,MHz
+  noise-source cross-term phase also jumped (179$^\circ$ to $-38^\circ$) between 2022-03-23 and 2022-04-14.
 \item \textbf{Line mapping with the UWL} is not shown: Example~9 is a continuum map. For a line,
   zoom on it before gridding (as in Example~7); baselines from the row ends also remove
   emission that is extended along the rows (e.g.\ Galactic HI), which needs a reference
