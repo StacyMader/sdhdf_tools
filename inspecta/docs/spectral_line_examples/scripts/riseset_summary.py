@@ -88,8 +88,8 @@ with open("riseset.csv", "w", newline="") as fh:
 
 print(f"{len(set(r['scan'] for r in rows))} ON scans, El {min(r['el'] for r in rows):.1f}-{max(r['el'] for r in rows):.1f} deg, "
       f"PA {min(r['pa'] for r in rows):.0f} to {max(r['pa'] for r in rows):.0f} deg")
-print("band  MHz   I/model: median (R1, R2)  slope per 10 deg El  R2-R1 (Jy)  SEFD-airmass slope (Jy)  "
-      "Q/I        U/I        V/I   (median, range over PA)")
+print("band   MHz  I/model (R1, R2)      slope    R2-R1   SEFD     Q/I, U/I, V/I (%): median [5%, 95%] over PA")
+print("                                     /10deg   (Jy)    /airmass")
 for band in bands:
     rr = [r for r in rows if r["band"] == band]
     if not rr:
@@ -113,8 +113,7 @@ for band in bands:
         sl = float("nan")
 
     def pol(k):
-        v = np.array([r[k] for r in rr])[ok]
-        return f"{np.median(v):+.4f} [{np.percentile(v, 5):+.4f},{np.percentile(v, 95):+.4f}]"
-    print(f"{band:5s} {rr[0]['freq_mhz']:6.0f}  {np.median(both):.3f} ({np.median(r1):.3f}, {np.median(r2):.3f})"
-          f"       {slope:+.4f}          {np.median(diff):+.3f}        {sl:+8.2f}            "
-          f"{pol('Q_over_I')} {pol('U_over_I')} {pol('V_over_I')}")
+        v = 100 * np.array([r[k] for r in rr])[ok]
+        return f"{np.median(v):+5.1f} [{np.percentile(v, 5):+5.1f},{np.percentile(v, 95):+5.1f}]"
+    print(f"{band:5s} {rr[0]['freq_mhz']:5.0f}  {np.median(both):.3f} ({np.median(r1):.3f}, {np.median(r2):.3f})"
+          f"  {slope:+.4f}  {np.median(diff):+.3f}  {sl:+5.2f}    {pol('Q_over_I')}  {pol('U_over_I')}  {pol('V_over_I')}")

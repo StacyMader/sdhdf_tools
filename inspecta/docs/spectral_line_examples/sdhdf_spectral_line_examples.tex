@@ -13,6 +13,8 @@
 \lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{codebg},frame=none,
   breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,
   commentstyle=\color{gray!70!black},language=bash,xleftmargin=0.5em,framexleftmargin=0.5em}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\scriptsize}
+\lstdefinestyle{outsmall}{language={},basicstyle=\ttfamily\fontsize{6}{7.2}\selectfont}
 \newcommand{\cmd}[1]{\texttt{#1}}
 \newcommand{\out}[1]{\begingroup\footnotesize\verbatiminput{#1}\endgroup}
 
@@ -228,7 +230,7 @@ nearest reference, Doppler correct, average, baseline, and fit.
   is the real error.
 \end{itemize}
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=out]
  1667.3590       OH: Hydroxyl radical
 # file band pol comp peak err v(km/s) err FWHM(km/s) err integ(km/s) err f(MHz) rms npts unit
 g300.85.sum.oh.bl.hdf band_zoom000 I 1 0.94329 0.028 3.1541 0.01  0.6990 0.024 0.70184 0.021 1667.341458 0.0556 285 Jy
@@ -265,7 +267,7 @@ deconvolves the disk from the fitted widths. A fit counts only if its peak is ab
 $2\sigma$ and its width is determined. On 2010-04-04 the EW pol-A scan fails (no determined peak or width), so that epoch has no 23.77\,GHz entry and \cmd{sdhdf\_fluxScale}
 uses the nearest other epoch.
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=outsmall]
 # freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(") dDec(") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy)
 # Jupiter: disk 33.6" S_total 50.82 Jy K 0.8930 -> S 45.38 Jy (point-source equivalent)
 23769.984 AA 1.064 1.056 1.565 31.1 15.0 9.092 98.18 45.38 0.2003 0.1719 0.3385 490.10
@@ -298,11 +300,11 @@ unaffected: Jupiter and the target share the same $T_{sys}$ scale in each IF.
 Each P706 file contains its own signal and reference dumps; \cmd{sdhdf\_referenced} pairs
 them and forms $(S-R)/R\times T_{sys}$. \cmd{sdhdf\_fluxScale} then takes, for each band,
 the table row of the same receiver and frequency ($\pm$5\,MHz) nearest in time:
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=outsmall]
 13mm_100402_234228.ref.hdf band_SB0: matched receiver='13mm' freq=23769.984 MHz epoch gap=0.1 days, factor_A=4.9925 factor_B=5.0598
 \end{lstlisting}
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=out]
 # Gaussian:  peak err v err FWHM err integ err
 mms10.jy.z.bl.hdf  I 1 9.4722 0.16 5.2484 0.0068 0.8791 0.018 8.8642 0.18 ... Jy
 # hyperfine NH3_11:  A err v err FWHM err tau_tot err tau_main A*tau err Tex err Tpeak integ
@@ -336,7 +338,7 @@ Dec, recording each sub-band in its own file.
 
 \lstinputlisting[firstline=9]{scripts/ex06_beam_uwl.sh}
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=outsmall]
 # freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(") dDec(") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy)
 1408.000 AA 14.586 14.619 1.277 -50.2 -12.9 9.241 22.10 14.89 0.6206 0.5327 0.7727 35.61
 1664.000 AA 12.028 12.015 1.242 -44.7 -18.9 7.855 19.37 14.17 0.5545 0.4760 0.6536 34.93
@@ -454,13 +456,15 @@ frame for a beam map.
 
 \lstinputlisting[firstline=5]{scripts/ex09_map_uwl.sh}
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=outsmall]
 WARNING: uwl_260623_135629.SB0.bl.hdf band_SB0: noise-source OFF level 4.642e+05 = 65.9 x the median of the 212 files: band flagged (-calJump 3)
 WARNING: uwl_260623_135855.SB0.bl.hdf band_SB0: noise-source OFF level 1.587e+06 = 225.4 x the median of the 212 files: band flagged (-calJump 3)
 WARNING: uwl_260623_135629.SB7.bl.hdf band_SB7: noise-source OFF level 3.896e+05 = 29.2 x the median of the 212 files: band flagged (-calJump 3)
 WARNING: uwl_260623_135855.SB7.bl.hdf band_SB7: noise-source OFF level 1.428e+06 = 106.9 x the median of the 212 files: band flagged (-calJump 3)
-map1934_SB0.fits: 114 channels around 1408 MHz; peak 14.71 Jy/beam; Gaussian fit: peak 15.28, FWHM 16.03' x 16.00' (HLON, HLAT), centre (-9", -52"); rms away from the source 0.118
-map1934_SB7.fits: 56 channels around 2304 MHz; peak 11.07 Jy/beam; Gaussian fit: peak 11.58, FWHM 10.61' x 10.62' (HLON, HLAT), centre (-12", -47"); rms away from the source 0.095
+map1934_SB0.fits: 114 channels around 1408 MHz; peak 14.71 Jy/beam
+  Gaussian fit: peak 15.28, FWHM 16.03' x 16.00' (HLON, HLAT), centre (-9", -52"); rms away from the source 0.118
+map1934_SB7.fits: 56 channels around 2304 MHz; peak 11.07 Jy/beam
+  Gaussian fit: peak 11.58, FWHM 10.61' x 10.62' (HLON, HLAT), centre (-12", -47"); rms away from the source 0.095
 \end{lstlisting}
 
 \begin{figure}[h]
@@ -503,7 +507,7 @@ off-source ends of the row; the rows are then gridded into an equatorial cube.
 
 \lstinputlisting[firstline=5]{scripts/ex10_map_13mm.sh}
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=outsmall]
 Opacity 13mm_251115_122420.h2o.af.hdf band_zoom000: factor 1.1869-1.1899 (El 32.2-32.8 deg, T 24.1-24.1 C, P 963.3-963.4 hPa, RH 25-25%)
 Opacity 13mm_251115_134153.h2o.af.hdf band_zoom000: factor 1.1671-1.1700 (El 46.9-47.6 deg, T 22.1-22.3 C, P 964.4-964.6 hPa, RH 35-36%)
 Opacity 13mm_251115_150607.h2o.af.hdf band_zoom000: factor 1.1861-1.1878 (El 59.1-59.4 deg, T 17.8-17.8 C, P 963.2-963.3 hPa, RH 60-61%)
@@ -574,16 +578,17 @@ parallactic angles $-77$ to $+104^\circ$.
 
 \lstinputlisting[firstline=5]{scripts/ex11_riseset_uwl.sh}
 
-\begin{lstlisting}[language={}]
+\begin{lstlisting}[style=out]
 53 ON scans, El 30.5-59.3 deg, PA -77 to 104 deg
-band  MHz   I/model: median (R1, R2)  slope per 10 deg El  R2-R1 (Jy)  SEFD-airmass slope (Jy)  Q/I  U/I  V/I
-SB5     1408  1.000 (0.998, 1.002)       +0.0035          -0.013           +2.69   +0.0052 [-0.0165,+0.0188] -0.0010 [-0.0168,+0.0178] -0.0004 [-0.0012,+0.0006]
-SB8     1792  1.002 (1.001, 1.003)       +0.0009          -0.025           +3.22   +0.0015 [-0.0132,+0.0168] -0.0001 [-0.0127,+0.0154] +0.0011 [+0.0005,+0.0018]
-SB11    2176  0.993 (0.993, 0.995)       +0.0034          -0.028           +2.80   +0.0006 [-0.0209,+0.0207] -0.0017 [-0.0174,+0.0192] +0.0005 [-0.0008,+0.0011]
-SB14    2560  0.995 (0.995, 0.996)       -0.0016          -0.017           +2.63   -0.0011 [-0.0215,+0.0165] -0.0002 [-0.0149,+0.0176] -0.0005 [-0.0015,+0.0003]
-SB17    2944  0.996 (0.997, 0.995)       +0.0006          +0.024           +2.00   -0.0001 [-0.0441,+0.0426] -0.0064 [-0.0409,+0.0377] -0.0028 [-0.0044,+0.0003]
-SB20    3328  0.992 (0.996, 0.991)       +0.0036          +0.028           +2.17   +0.0028 [-0.0474,+0.0485] -0.0071 [-0.0513,+0.0441] -0.0019 [-0.0030,-0.0007]
-SB24    3840  1.018 (1.018, 1.016)       +0.0074          -0.010           +3.50   +0.0079 [-0.1572,+0.1512] -0.0375 [-0.1642,+0.1560] -0.0003 [-0.0051,+0.0035]
+band   MHz  I/model (R1, R2)      slope    R2-R1   SEFD     Q/I, U/I, V/I (%): median [5%, 95%] over PA
+                                     /10deg   (Jy)    /airmass
+SB5    1408  1.000 (0.998, 1.002)  +0.0035  -0.013  +2.69     +0.5 [ -1.7, +1.9]   -0.1 [ -1.7, +1.8]   -0.0 [ -0.1, +0.1]
+SB8    1792  1.002 (1.001, 1.003)  +0.0009  -0.025  +3.22     +0.1 [ -1.3, +1.7]   -0.0 [ -1.3, +1.5]   +0.1 [ +0.0, +0.2]
+SB11   2176  0.993 (0.993, 0.995)  +0.0034  -0.028  +2.80     +0.1 [ -2.1, +2.1]   -0.2 [ -1.7, +1.9]   +0.0 [ -0.1, +0.1]
+SB14   2560  0.995 (0.995, 0.996)  -0.0016  -0.017  +2.63     -0.1 [ -2.2, +1.7]   -0.0 [ -1.5, +1.8]   -0.1 [ -0.2, +0.0]
+SB17   2944  0.996 (0.997, 0.995)  +0.0006  +0.024  +2.00     -0.0 [ -4.4, +4.3]   -0.6 [ -4.1, +3.8]   -0.3 [ -0.4, +0.0]
+SB20   3328  0.992 (0.996, 0.991)  +0.0036  +0.028  +2.17     +0.3 [ -4.7, +4.8]   -0.7 [ -5.1, +4.4]   -0.2 [ -0.3, -0.1]
+SB24   3840  1.018 (1.018, 1.016)  +0.0074  -0.010  +3.50     +0.8 [-15.7,+15.1]   -3.7 [-16.4,+15.6]   -0.0 [ -0.5, +0.4]
 \end{lstlisting}
 
 \begin{figure}[h]
