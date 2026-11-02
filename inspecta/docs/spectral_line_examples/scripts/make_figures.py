@@ -177,4 +177,26 @@ if os.path.exists(f"{W}/ex09/map1934_SB0.fits"):
     fig.colorbar(im, ax=axs, label="dB below the peak", shrink=0.85)
     save(fig, "map_1934.pdf")
 
+# Example 10: Orion KL H2O masers (13mm): the peak channel, and the spectrum at the peak
+if os.path.exists(f"{W}/ex10/orionkl_h2o.fits"):
+    h = fits.open(f"{W}/ex10/orionkl_h2o.fits")[0]
+    d = h.data.squeeze().astype(float)
+    w = WCS(h.header)
+    k, j, i = np.unravel_index(np.nanargmax(d), d.shape)
+    fig = plt.figure(figsize=(7.2, 3.0))
+    ax = fig.add_subplot(1, 2, 1, projection=w.celestial)
+    im = ax.imshow(d[k], origin="lower", cmap="Blues")
+    ax.coords[0].set_axislabel("RA (J2000)")
+    ax.coords[1].set_axislabel("Dec (J2000)")
+    ax.grid(False)
+    fig.colorbar(im, ax=ax, label="Jy/beam", shrink=0.8)
+    v = np.asarray(w.spectral.pixel_to_world_values(np.arange(d.shape[0]))) / 1e3
+    ax2 = fig.add_subplot(1, 2, 2)
+    ax2.step(v, d[:, j, i], where="mid", color=C1, lw=0.8)
+    ax2.set_xlabel("v$_{LSR}$ (km/s, radio)")
+    ax2.set_ylabel("Jy/beam")
+    ax2.set_xlim(-30, 40)
+    fig.subplots_adjust(wspace=0.45)
+    save(fig, "map_orionkl.pdf")
+
 print("figures written to", OUT)

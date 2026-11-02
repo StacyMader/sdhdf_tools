@@ -1601,6 +1601,12 @@ void sdhdf_writeObsParams(sdhdf_fileStruct *outFile,char *bandLabel,char *beamLa
       H5Tinsert(datatype_id,"PARA_ANGLE",HOFFSET(sdhdf_obsParamsStruct,paraAngle),H5T_NATIVE_DOUBLE);
       H5Tinsert(datatype_id,"WIND_DIR",HOFFSET(sdhdf_obsParamsStruct,windDir),H5T_NATIVE_DOUBLE);
       H5Tinsert(datatype_id,"WIND_SPD",HOFFSET(sdhdf_obsParamsStruct,windSpd),H5T_NATIVE_DOUBLE);
+      // Weather (SDHDF 3.0 names, read back by sdhdf_loadObsParams): without these, files
+      // written by INSPECTA (e.g. sdhdf_extractBand) lost the weather and -opacity silently
+      // did nothing downstream. Files that never recorded it carry -1 (= not available)
+      H5Tinsert(datatype_id,"TEMPERATURE",HOFFSET(sdhdf_obsParamsStruct,temperature),H5T_NATIVE_DOUBLE);
+      H5Tinsert(datatype_id,"PRESSURE",HOFFSET(sdhdf_obsParamsStruct,pressure),H5T_NATIVE_DOUBLE);
+      H5Tinsert(datatype_id,"REL_HUMIDITY",HOFFSET(sdhdf_obsParamsStruct,relHumidity),H5T_NATIVE_DOUBLE);
     }
 
   dataspace_id = H5Screate_simple(1,dims,NULL);
@@ -1676,6 +1682,9 @@ void sdhdf_copySingleObsParams(sdhdf_fileStruct *inFile,int ibeam,int iband,int 
   obsParam->paraAngle = inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].paraAngle;
   obsParam->windDir = inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].windDir;
   obsParam->windSpd = inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].windSpd;
+  obsParam->temperature = inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].temperature;
+  obsParam->pressure = inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].pressure;
+  obsParam->relHumidity = inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].relHumidity;
 }
 
 void sdhdf_copySingleObsParamsCal(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,sdhdf_obsParamsStruct *obsParam)
@@ -1705,6 +1714,9 @@ void sdhdf_copySingleObsParamsCal(sdhdf_fileStruct *inFile,int ibeam,int iband,i
   obsParam->paraAngle = inFile->beam[ibeam].bandData[iband].cal_obsHeader[idump].paraAngle;
   obsParam->windDir = inFile->beam[ibeam].bandData[iband].cal_obsHeader[idump].windDir;
   obsParam->windSpd = inFile->beam[ibeam].bandData[iband].cal_obsHeader[idump].windSpd;
+  obsParam->temperature = inFile->beam[ibeam].bandData[iband].cal_obsHeader[idump].temperature;
+  obsParam->pressure = inFile->beam[ibeam].bandData[iband].cal_obsHeader[idump].pressure;
+  obsParam->relHumidity = inFile->beam[ibeam].bandData[iband].cal_obsHeader[idump].relHumidity;
 }
 
 void sdhdf_copyAttributes(sdhdf_attributes_struct *in,int n_in,sdhdf_attributes_struct *out,int *n_out)

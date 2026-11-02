@@ -469,6 +469,61 @@ $-20$\,dB.}\label{fig:map1934}
 \end{itemize}
 
 %======================================================================
+\section{Example 10 (SDHDF): an on-the-fly 13\,mm map of the Orion KL water masers}
+
+P737 mapped Orion KL on 2025-11-15 with the 13\,mm receiver and the Apollo backend (SDHDF
+3.0): 41 rows along RA, 10$'\times$10$'$, 0.25$'$ apart, with 1\,s dumps, over 21787--22811\,MHz.
+Each row is cut to $\pm$200\,km/s about the H$_2$O line, calibrated to Jy with the same-day
+13\,mm table and corrected for atmospheric opacity, Doppler corrected, and baselined with the
+off-source ends of the row; the rows are then gridded into an equatorial cube.
+
+\lstinputlisting[firstline=5]{scripts/ex10_map_13mm.sh}
+
+\begin{lstlisting}[language={}]
+Opacity 13mm_251115_122420.h2o.af.hdf band_zoom000: factor 1.1869-1.1899 (El 32.2-32.8 deg, T 24.1-24.1 C, P 963.3-963.4 hPa, RH 25-25%)
+Opacity 13mm_251115_134153.h2o.af.hdf band_zoom000: factor 1.1671-1.1700 (El 46.9-47.6 deg, T 22.1-22.3 C, P 964.4-964.6 hPa, RH 35-36%)
+Opacity 13mm_251115_150607.h2o.af.hdf band_zoom000: factor 1.1861-1.1878 (El 59.1-59.4 deg, T 17.8-17.8 C, P 963.2-963.3 hPa, RH 60-61%)
+peak 2773 Jy/beam at v = -4.08 km/s; fitted peak 2841, position 05h35m16.3s -05d22m25.6s, FWHM 1.07'; rms 1.26 per 0.211 km/s channel
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/map_orionkl.pdf}
+\caption{Orion KL H$_2$O masers at 22.235\,GHz: the map in the peak channel ($-4.1$\,km/s, left)
+and the spectrum at the peak cell (right).}\label{fig:orionkl}
+\end{figure}
+
+\paragraph{Weather and opacity.} The weather comes from the observatory: the telescope
+control system records the site weather-station readings (temperature, pressure, relative
+humidity) with every dump, in the band's observation parameters (\cmd{TEMPERATURE},
+\cmd{PRESSURE}, \cmd{REL\_HUMIDITY} in SDHDF 3.0, \cmd{RELATIVE\_HUMIDITY} in 4.0), next to the
+elevation. \cmd{sdhdf\_calibrate -opacity} computes the slant optical depth from them (ITU-R
+P.676: water vapour from temperature and humidity, at the band's frequency and each dump's
+elevation) and multiplies each dump by $e^{\tau}$, printing the range of the factor and of the
+weather used. At 22\,GHz, on the water-vapour line, it matters: here the factor is 1.17--1.19.
+It hardly changes over the session, because the evening became more humid (25 to 60\%) as the
+source rose (32 to 59$^\circ$); a fixed elevation correction would get the late rows wrong. Files
+without weather (Medusa data before 2023, RPFITS) are left uncorrected with a warning; for those
+the archived observatory weather can be used outside INSPECTA, as the R CrA 13\,mm reprocessing
+does.
+
+\paragraph{Notes.}
+\begin{itemize}
+\item \textbf{Flux calibration at 13\,mm:} the receiver is retuned for each observation, and a
+  \cmd{.fluxcal} table is only valid at its own tuning. \cmd{-fluxcal auto} selects by date only,
+  so the selection file in the runtime's \cmd{calibration/13MM/} must list tables of the data's tuning (here
+  22299\,MHz, the same-day \cmd{13mm\_251115\_102200.fluxcal}); see the README there.
+\item \textbf{Baseline:} the 13\,mm bandpass ripple has several periods (3--8\,MHz) and is
+  stable along a row, so the median of the first and last 15 dumps, scaled to each dump
+  (\cmd{-templateScale}), removes it, and the source continuum with it; parametric baselines
+  removed only a fraction. Off the masers the noise is 3.2\,Jy per 0.21\,km/s channel and dump,
+  as expected; near the brightest dumps it rises to $\sim$1\% of the maser peak.
+\item \textbf{Position:} the brightest feature fits 27$''$ east of Orion KL (Source~I,
+  05:35:14.51 $-$05:22:30.6). No pointing correction is applied; the beam is 1.07$'$.
+\item No row has a broadband power jump (\cmd{-calJump}), and the noise-source cross terms are
+  normal.
+\end{itemize}
+
+%======================================================================
 \section{Limitations and open issues}\label{sec:limits}
 \begin{itemize}
 \item \textbf{Polarisation} (2019 use case~2) is not covered: there is no tool yet for the
@@ -500,11 +555,11 @@ $-20$\,dB.}\label{fig:map1934}
 \end{itemize}
 
 \section*{Reproducing this document}
-Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex09\_map\_uwl.sh} in order (Example~3 needs
+Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex10\_map\_13mm.sh} in order (Example~3 needs
 Example~2, Example~5 needs Example~4, Example~8 needs Example~3), then
 \cmd{\$PY scripts/make\_figures.py figures} and \cmd{latexmk -pdf} in this directory.
 Example~3 reads 14 raw UWL files (54\,GB); the whole set takes about 40 minutes on a laptop
 with the data on an external disk. Example~9 reads one sub-band of each of 212 files (a
-quarter of their 355\,GB) and takes about 45 minutes more.
+quarter of their 355\,GB) and takes about 45 minutes more. Example~10 reads 9\,GB and takes a few minutes.
 
 \end{document}

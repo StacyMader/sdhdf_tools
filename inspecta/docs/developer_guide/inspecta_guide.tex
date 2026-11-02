@@ -94,6 +94,14 @@ recorded value: the off data contain a fraction $\beta=(D-d)/(1-d)=0.419$ of the
 (\cmd{sdhdf\_calOffContamination}), and prints a NOTE; Medusa files record neither value and
 are unchanged. pyINSPECTA's \cmd{SubBand.calibrator\_dataset} applies the same correction.
 
+\paragraph{Weather.} The site weather (temperature, pressure, relative humidity) is recorded per
+dump in the observation parameters (\cmd{REL\_HUMIDITY} in SDHDF 3.0, \cmd{RELATIVE\_HUMIDITY} in
+4.0) and used by \cmd{sdhdf\_calibrate -opacity}. Since 2026-11-02 the library copies and writes
+it for every version (\cmd{sdhdf\_copySingleObsParams}, \cmd{sdhdf\_writeObsParams}); before
+that, files written by INSPECTA (e.g.\ \cmd{sdhdf\_extractBand} output) lost it, and
+\cmd{-opacity} on them did nothing. Missing weather is $-1$ (or a non-physical pressure) and is
+not used.
+
 \paragraph{Environment.}
 \begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}\toprule
 \cmd{SDHDF\_RUNTIME} & the runtime directory (required). \\

@@ -692,6 +692,9 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  memcpy(out_flag,inFile->beam[b].bandData[j].astro_data.flag,sizeof(unsigned char)*nchan*ndump);
 	  if (calUnusable) memset(out_flag,1,sizeof(unsigned char)*nchan*ndump);
 	  	  
+	  // -opacity summary for this band: range of the factor and of the weather used
+	  double opMin=1e30,opMax=-1e30,elMin=1e30,elMax=-1e30,tMin=1e30,tMax=-1e30,pMin=1e30,pMax=-1e30,hMin=1e30,hMax=-1e30;
+	  int opUsed=0,opSkipped=0;
 	  for (k=0;k<inFile->beam[b].bandHeader[j].ndump;k++)
 	    {
 	      double opacityCorrection = 1.0;
@@ -718,8 +721,24 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		  // -1 = field not available anywhere for this band (e.g. older SDHDF
 		  // file without weather data); sdhdfProc_metadata.c already warned
 		  // once per band when loading, so just silently skip here.
-		  if (tempC != -1 && pressHpa != -1 && humidPct != -1 && elDeg > 0)
-		    opacityCorrection = sdhdf_opacity_correctionFactor(inFile->beam[b].bandHeader[j].fc,elDeg,tempC,pressHpa,humidPct);
+		  // pressure > 100 hPa: weather that is missing but written as 0 is not used either
+		  if (tempC != -1 && pressHpa > 100 && humidPct >= 0 && humidPct <= 100 && elDeg > 0)
+		    {
+		      opacityCorrection = sdhdf_opacity_correctionFactor(inFile->beam[b].bandHeader[j].fc,elDeg,tempC,pressHpa,humidPct);
+		      opUsed++;
+		      if (opacityCorrection < opMin) opMin = opacityCorrection;
+		      if (opacityCorrection > opMax) opMax = opacityCorrection;
+		      if (elDeg < elMin) elMin = elDeg;
+		      if (elDeg > elMax) elMax = elDeg;
+		      if (tempC < tMin) tMin = tempC;
+		      if (tempC > tMax) tMax = tempC;
+		      if (pressHpa < pMin) pMin = pressHpa;
+		      if (pressHpa > pMax) pMax = pressHpa;
+		      if (humidPct < hMin) hMin = humidPct;
+		      if (humidPct > hMax) hMax = humidPct;
+		    }
+		  else
+		    opSkipped++;
 		}
 
 	      for (ii=0;ii<nchan;ii++)
@@ -860,6 +879,15 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		}
 	    }
        
+	  if (applyOpacity==1)
+	    {
+	      if (opUsed > 0)
+		printf("Opacity %s %s: factor %.4f-%.4f (El %.1f-%.1f deg, T %.1f-%.1f C, P %.1f-%.1f hPa, RH %.0f-%.0f%%)%s\n",
+		       fname,inFile->beam[b].bandHeader[j].label,opMin,opMax,elMin,elMax,tMin,tMax,pMin,pMax,hMin,hMax,
+		       opSkipped ? " -- some dumps without weather: not corrected" : "");
+	      else
+		printf("Opacity %s %s: no weather in the file: not corrected\n",fname,inFile->beam[b].bandHeader[j].label);
+	    }
 	  // Do the calibration
 	  sdhdf_writeSpectrumData(outFile,inFile->beamHeader[b].label,inFile->beam[b].bandHeader[j].label,b,j, out_data,out_freq,ndump,nchan,1,npol,ndump,0,dataAttributes,nDataAttributes,freqAttributes,nFreqAttributes);	  
 	  sdhdf_releaseBandData(inFile,b,j,1); 		      
