@@ -359,26 +359,46 @@ table, as in Example~4, for data without a usable noise source.
 This replaces 2019 use case~6. P706 mapped MMS13 on 2010-04-03 in three rasters (two in Dec,
 one in RA). For maps every dump keeps its own position: \cmd{sdhdf\_referenced} calibrates
 each dump against the raster's reference dumps (nothing is averaged in time), and
-\cmd{sdhdf\_grid} grids the dumps into a FITS cube.
+\cmd{sdhdf\_grid} grids the dumps into a FITS cube. The cube is put on the main-beam
+temperature scale with the Jupiter scans of the same receiver setup, as in Examples~4 and~5.
 
 \lstinputlisting[firstline=7]{scripts/ex07_map_rpfits.sh}
 
 \begin{lstlisting}[language={}]
-equatorial peak: RA 19:01:55.7 Dec -36:57:40  252.33 K
-Galactic peak:   l 359.9276 b -17.8606  258.09 K
-separation: 1.8 arcsec (pixel-quantised)
+band_SB0: matched receiver='13mm' freq=22289.984 MHz epoch gap=0.8 days, factor_A=2.1159 factor_B=2.5029
+...
+equatorial peak: RA 19:01:58.2 Dec -36:57:25  751.85 K
+Galactic peak:   l 359.9276 b -17.8688  786.42 K
+separation: 24.0 arcsec (pixel-quantised)
 \end{lstlisting}
 
 \begin{figure}[h]
 \centering\includegraphics[width=\textwidth]{figures/map_h2o.pdf}
-\caption{MMS13 H$_2$O maser: the map in the peak channel (left) and the spectrum at the
-peak pixel (right). Cells are 14.7$''$; the 13\,mm beam is about 1.1$'$.}\label{fig:map}
+\caption{MMS13 H$_2$O maser on the main-beam temperature scale: the map in the peak channel
+(left) and the spectrum at the peak pixel (right). Cells are 14.7$''$; the 13\,mm beam is about
+1.1$'$.}\label{fig:map}
 \end{figure}
 
 \cmd{wcs.coord\_sys} chooses the frame: \cmd{EQUATORIAL} (default), \cmd{GALACTIC}, or
 \cmd{AZ-EL} offsets from a fixed J2000 position (set \cmd{wcs.offset\_centre}), rotated by
-each dump's parallactic angle. The peaks of the two cubes agree to 1.8$''$ (they are on
-different pixel grids). \cmd{BUNIT} is taken from the data's \cmd{UNIT} attribute (K here).
+each dump's parallactic angle. The peak cells of the two cubes are 24$''$ apart, under
+two cells: they are on different pixel grids. \cmd{BUNIT} is taken from the data's \cmd{UNIT}
+attribute (K here).
+
+\paragraph{Flux scale.} \cmd{sdhdf\_referenced} gives antenna temperature. The Jupiter scans of
+this setup give $1/\eta_{MB}$ per epoch and polarisation (\cmd{-csvTmb}), applied with
+\cmd{sdhdf\_fluxScale -unit K}; the Jy/K table from \cmd{-csv}, applied without \cmd{-unit},
+gives Jy instead. The factor comes from the nearest epoch with a fit at this tuning (the
+2010-04-04 scan has none, so 2010-04-03, 0.8\,d before). With $\sim$18 points across Jupiter the
+fitted beam widths are noisy, so \cmd{-beamLD 1.41} uses one main beam (1.41\,$\lambda/D$, the
+median of the fits) for every epoch: $1/\eta_{MB}$ is then 1.5--2.5 instead of 1.3--4.2 (the
+first night, 2010-03-31, is $\sim$5--6 either way, a known epoch effect). Only
+the H$_2$O line in the 256\,MHz IF (\cmd{band\_SB0}, 0.42\,km/s channels) can be scaled: the narrow
+H$_2$O IF (\cmd{band\_SB1}, 0.1\,km/s) has no Jupiter scan at its tuning. The maser is
+unresolved in 0.42\,km/s channels, and the sinc regrid makes it ring (side-lobes $\sim$8\% of the
+peak); \cmd{-lsr\_regrid\_nearest} avoids that at the cost of half a channel in velocity. No opacity correction is applied: RPFITS files carry no weather. With the archived
+observatory weather, the R CrA reprocessing finds the net correction (target relative to
+Jupiter) to be $-2$ to $+6$\%.
 \cmd{sdhdf\_referenced} blanks channels above 50\,K by default, as a guard against bad
 dumps; the maser is brighter, so the script turns that off.
 
@@ -484,12 +504,15 @@ Opacity 13mm_251115_122420.h2o.af.hdf band_zoom000: factor 1.1869-1.1899 (El 32.
 Opacity 13mm_251115_134153.h2o.af.hdf band_zoom000: factor 1.1671-1.1700 (El 46.9-47.6 deg, T 22.1-22.3 C, P 964.4-964.6 hPa, RH 35-36%)
 Opacity 13mm_251115_150607.h2o.af.hdf band_zoom000: factor 1.1861-1.1878 (El 59.1-59.4 deg, T 17.8-17.8 C, P 963.2-963.3 hPa, RH 60-61%)
 peak 2773 Jy/beam at v = -4.08 km/s; fitted peak 2841, position 05h35m16.3s -05d22m25.6s, FWHM 1.07'; rms 1.26 per 0.211 km/s channel
+K/Jy (T_MB per Jy, 1.02' beam): 0.6585
+BUNIT K (data UNIT: K)
+peak 1826 K at v = -4.08 km/s; fitted peak 1868, position 05h35m16.3s -05d22m25.7s, FWHM 1.07'; rms 0.87 per 0.211 km/s channel
 \end{lstlisting}
 
 \begin{figure}[h]
 \centering\includegraphics[width=\textwidth]{figures/map_orionkl.pdf}
 \caption{Orion KL H$_2$O masers at 22.235\,GHz: the map in the peak channel ($-4.1$\,km/s, left)
-and the spectrum at the peak cell (right).}\label{fig:orionkl}
+and the spectrum at the peak cell (right), in Jy and main-beam temperature.}\label{fig:orionkl}
 \end{figure}
 
 \paragraph{Weather and opacity.} The weather comes from the observatory: the telescope
@@ -505,6 +528,16 @@ source rose (32 to 59$^\circ$); a fixed elevation correction would get the late 
 without weather (Medusa data before 2023, RPFITS) are left uncorrected with a warning; for those
 the archived observatory weather can be used outside INSPECTA, as the R CrA 13\,mm reprocessing
 does.
+
+\paragraph{Jy and main-beam temperature.} The noise-source calibration gives flux density
+directly, so the cube is in Jy (per beam, which for a point source such as a maser is its flux
+density). The main-beam temperature follows from the beam solid angle:
+$T_{MB} = S\,\lambda^2/(2k\,\Omega_{MB})$, with $\Omega_{MB} = 1.133\,\theta^2$ and
+$\theta = 1.41\,\lambda/D = 1.02'$ (the 13\,mm beam measured on Jupiter, Example~7), i.e.
+0.6585\,K/Jy at 22.235\,GHz. \cmd{sdhdf\_fluxScale -unit K} applies it from a one-row table
+(receiver, frequency within 5\,MHz of the band centre, epoch). The other way round, Examples~5
+and~7 go from antenna temperature to Jy or $T_{MB}$ with Jupiter tables. For extended emission
+$T_{MB}$ is the natural scale; for a point source, Jy.
 
 \paragraph{Notes.}
 \begin{itemize}

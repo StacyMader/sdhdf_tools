@@ -12,14 +12,24 @@ GRID=${GRID:-$HOME/Applications/sdhdf_tools/sdhdf_grid/.venv/bin/sdhdf_grid}
 # the maser is brighter than that, so turn the guard off
 export SDHDF_REFERENCED_SANITY_MAX=0
 
+# Main-beam temperature scale at this tuning (22162-22418 MHz): Jupiter cross scans of the same
+# setup, as in Example 4. -csvTmb gives 1/eta_MB (T_MB per T_A), -csv gives Jy per K. With only
+# ~18 points across Jupiter the per-epoch beam widths are noisy, so one main beam is used for all
+# epochs (-beamLD 1.41: FWHM = 1.41 lambda/D, the median of the fitted widths)
+mkdir -p jupiter && for f in $RPF13/n*/*_C_Jupiter*.rpf; do rpfits2sdhdf $f jupiter/ > /dev/null; done
+sdhdf_beamFit -beamLD 1.41 -csv jupiter_C_jy.csv -csvTmb jupiter_C_tmb.csv jupiter/13mm_*.hdf > /dev/null
+
 for f in $RPF13/mms13_otf/*_MMS13_*.rpf; do
   b=$(basename $f .rpf)
   rpfits2sdhdf $f $b.hdf > /dev/null
   sdhdf_referenced $b.hdf $b.ref.hdf > /dev/null
-  sdhdf_modify -lsr_regrid_sinc -e lsr $b.ref.hdf > /dev/null
-  # band_SB1 is the H2O IF; zoom to +/-50 km/s around 22235.080 MHz
-  sdhdf_extractBand -b band_SB1 -e sb1 $b.ref.lsr.hdf > /dev/null
-  sdhdf_extractBand -zoom 22231.37 22238.79 -e h2o $b.ref.lsr.sb1.hdf > /dev/null
+  # T_A -> T_MB with the nearest Jupiter epoch (jupiter_C_jy.csv instead gives Jy)
+  sdhdf_fluxScale -unit K jupiter_C_tmb.csv $b.ref.hdf $b.tmb.hdf | grep -o "band_SB0.*"
+  sdhdf_modify -lsr_regrid_sinc -e lsr $b.tmb.hdf > /dev/null
+  # band_SB0 holds H2O (band_SB1, the narrow H2O IF, has no Jupiter scan at its tuning, so no
+  # flux scale); zoom to +/-50 km/s around 22235.080 MHz
+  sdhdf_extractBand -b band_SB0 -e sb0 $b.tmb.lsr.hdf > /dev/null
+  sdhdf_extractBand -zoom 22231.37 22238.79 -e h2o $b.tmb.lsr.sb0.hdf > /dev/null
 done
 
 cat > galactic.yaml <<'EOF'
@@ -32,6 +42,6 @@ cat > equatorial.yaml <<'EOF'
 spectral:
   rest_freq_mhz: 22235.080
 EOF
-$GRID -c equatorial.yaml -B band_zoom000 --force -o mms13_h2o_eq.fits  *.sb1.h2o.hdf 2>&1 | grep -E "BUNIT|WARNING|Wrote"
-$GRID -c galactic.yaml   -B band_zoom000 --force -o mms13_h2o_gal.fits *.sb1.h2o.hdf 2>&1 | grep -E "BUNIT|WARNING|Wrote"
+$GRID -c equatorial.yaml -B band_zoom000 --force -o mms13_h2o_eq.fits  *.sb0.h2o.hdf 2>&1 | grep -E "BUNIT|WARNING|Wrote"
+$GRID -c galactic.yaml   -B band_zoom000 --force -o mms13_h2o_gal.fits *.sb0.h2o.hdf 2>&1 | grep -E "BUNIT|WARNING|Wrote"
 $PY $EX/peak_position.py mms13_h2o_eq.fits mms13_h2o_gal.fits

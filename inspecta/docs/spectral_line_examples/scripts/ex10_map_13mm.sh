@@ -39,3 +39,14 @@ $GRID -c grid.yaml -B band_zoom000 --force -o orionkl_h2o.fits *.bl.cj.hdf 2>&1 
 
 # The brightest maser feature: peak, velocity, and position from a 2-D Gaussian fit
 $PY $EX/maser_peak.py orionkl_h2o.fits
+
+# Jy -> main-beam temperature: T_MB = S lambda^2 / (2 k Omega_MB), Omega_MB = 1.133 theta^2 with
+# theta = 1.41 lambda/D (the 13mm beam measured on Jupiter). sdhdf_fluxScale applies it as a
+# one-row table (receiver, frequency within 5 MHz of the band centre, epoch)
+KPERJY=$($PY -c "lam=299792458/22235.08e6; th=1.41*lam/64; print(round(lam**2/(2*1.380649e-23*1.133*th**2)*1e-26, 4))")
+echo "K/Jy (T_MB per Jy, 1.02' beam): $KPERJY"
+printf "epoch,source,freq_mhz,receiver,factor_A_k_per_jy,factor_B_k_per_jy,factor_avg\n2025-11-15T13:00:00,beam,22235.0,13MM,%s,%s,%s\n" \
+  $KPERJY $KPERJY $KPERJY > tmb_per_jy.csv
+for f in *.bl.cj.hdf; do sdhdf_fluxScale -unit K tmb_per_jy.csv $f ${f%.hdf}.tmb.hdf > /dev/null; done
+$GRID -c grid.yaml -B band_zoom000 --force -o orionkl_h2o_tmb.fits *.bl.cj.tmb.hdf 2>&1 | grep -E "BUNIT"
+$PY $EX/maser_peak.py orionkl_h2o_tmb.fits
