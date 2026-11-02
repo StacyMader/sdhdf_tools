@@ -82,8 +82,10 @@ void help()
   printf("-s <n>            Stabilisation by the noise source: 1 = AA/AA_cal, BB/BB_cal, cross terms /|AB_cal|^2\n");
   printf("                  (default); 2 = cross terms /(|AB_cal| sqrt(AA_cal BB_cal)); 3 = AA, BB gains from AB_cal\n");
   printf("-p <n>            Number of output polarisations: not implemented, all are written (warning)\n");
-  printf("-norm             Rescale the flux cal by the astronomy/noise-source channel and dump ratio\n");
-  printf("                  (needs -tdumpAstro <s> and -nchanAstro <n>)\n");
+  printf("-norm             For UWL data from before MJD 59416 (2021-07-21), not normalised by the number\n");
+  printf("                  of hits: scale by (nchan_astro/nchan_cal)(1/32)(tdump_cal/tdump_astro).\n");
+  printf("                  nchan_astro and tdump_astro are the file's own unless -nchanAstro <n> and\n");
+  printf("                  -tdumpAstro <s> give the original values (data averaged before calibrating)\n");
   printf("-v, -V            Verbose; -V also writes sdhdf_calibrate.fluxcalInput and .interpolations\n");
   printf("-opacity          Apply ITU-R P.676 atmospheric opacity correction using\n");
   printf("                  ground weather recorded in the file (skipped with a\n");
@@ -594,23 +596,32 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	  meanFluxValAA /= (double)meanFluxValN;
 	  meanFluxValBB /= (double)meanFluxValN;
 	  printf("Mean flux value for AA/BB = %g, %g, number of entries = %d\n",meanFluxValAA,meanFluxValBB,meanFluxValN);
-	  // Scale the fluxcal
+	  // -norm: data from before MJD 59416 (2021-07-21) are not normalised by the number of hits,
+	  // so the astronomy spectra and the noise-source spectra are on different scales:
+	  // astronomy = noise source x 1/[(nchan_astro/nchan_cal) (1/nbin_cal) (tdump_cal/tdump_astro)]
+	  // (checked on 2021-06-16 UWL data: astronomy / mean(cal on, cal off) equals this to 0.1%).
+	  // The flux scale is multiplied by that factor for every -fluxcalMethod. nchan_astro and
+	  // tdump_astro default to the file's own; give the original values (-nchanAstro,
+	  // -tdumpAstro) if the file was averaged in frequency or time before calibrating
+	  double normFactor = 1.0;
 	  if ((normAstro == 1 || normCal==1))
 	    {
-	      int nbinCal = 32; // WARNING HARDCODED
-	      double fluxScale;
-	      int nchanCal;
-	      double tdumpCal;
-	      
-	      nchanCal = inFile->beam[b].calBandHeader[j].nchan;
-	      tdumpCal = inFile->beam[b].calBandHeader[j].dtime;
-	      //			      printf("Scaling factor = %g\n",((double)nchanAstro/(double)nchanCal * (double)1.0/(double)nbinCal * tdumpCal /tdumpAstro));
-	      //			      printf("pre-fluxScale = %g\n",fluxScale);
-	      fluxScale = ((double)nchanAstro/(double)nchanCal * (double)1.0/(double)nbinCal * tdumpCal /tdumpAstro); 
-	      meanFluxValAA *= fluxScale;
-	      meanFluxValBB *= fluxScale;
+	      int nbinCal = 32; // the noise-source profile has 32 phase bins (Medusa)
+	      int nchanCal = inFile->beam[b].calBandHeader[j].nchan;
+	      double tdumpCal = inFile->beam[b].calBandHeader[j].dtime;
+	      int nchanUse = setNchanAstro ? nchanAstro : inFile->beam[b].bandHeader[j].nchan;
+	      double tdumpUse = setTdumpAstro ? tdumpAstro : inFile->beam[b].bandHeader[j].dtime;
+	      if (timeSums==1 && !setTdumpAstro)
+		printf("WARNING: %s: -norm on time-summed data: give the original dump time with -tdumpAstro\n",fname);
+	      normFactor = (double)nchanUse/(double)nchanCal * 1.0/(double)nbinCal * tdumpCal/tdumpUse;
+	      printf("-norm %s %s: nchan %d/%d, dump %g/%g s, %d bins: flux scale x %.5g\n",fname,
+		     inFile->beam[b].bandHeader[j].label,nchanUse,nchanCal,tdumpUse,tdumpCal,nbinCal,normFactor);
 	    }
-	  //
+	  else if (inFile->beam[b].bandData[j].nAstro_obsHeader > 0 &&
+		   inFile->beam[b].bandData[j].astro_obsHeader[0].mjd < 59416 &&
+		   strcmp(inFile->primary[0].rcvr,"UWL")==0)
+	    printf("WARNING: %s %s: data from before MJD 59416 are not normalised by the number of hits: use -norm for absolute values\n",
+		   fname,inFile->beam[b].bandHeader[j].label);
 
 	  // Get mean pol cal values in the relevant part of the band
 	  meanPolValAA = meanPolValBB = meanPolValRe = meanPolValIm = 0;
@@ -845,7 +856,7 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		      fluxValAA = meanFluxValAA;
 		      fluxValBB = meanFluxValBB;
 		    }
-		  fluxScale = (fluxValAA + fluxValBB) * opacityCorrection;
+		  fluxScale = (fluxValAA + fluxValBB) * opacityCorrection * normFactor;
 		  if (verbose==2)
 		    {
 		      fprintf(debugOut1,"%.6f %g %g %g %g %g %g\n",freq,fluxValAA,fluxValBB,cal_aa,cal_bb,cal_rab,cal_iab);

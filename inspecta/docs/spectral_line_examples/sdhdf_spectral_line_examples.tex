@@ -111,8 +111,11 @@ Every script starts by sourcing \cmd{env.sh}. Edit its data paths for your syste
 \item \textbf{Total intensity} is $I=(AA+BB)/2$. Temperatures and flux densities are on the
   total-intensity scale; the noise source temperature is $T_{cal,AA}+T_{cal,BB}$.
 \item \textbf{UWL data before MJD 59416 (2021-07-21)} are not normalised by the number of
-  hits: astronomy and noise-source spectra are on different scales, and noise-source
-  calibration of these files is not valid.
+  hits: the astronomy and noise-source spectra are on different scales, by a fixed factor
+  $(n_{chan,astro}/n_{chan,cal})(1/32)(t_{dump,cal}/t_{dump,astro})$ (21.37 for 262\,144
+  channels and 30\,s dumps; checked to 0.1\% on 2021-06-16 data). \cmd{sdhdf\_calibrate -norm}
+  applies it (Example~11), and warns when it is missing; versions before 2026-11-02 accepted
+  \cmd{-norm} but did not apply it with the default flux-calibration method.
 \item \textbf{Some UWL data from the Apollo backend} (seen in 2026-10; files from 2025-11 and 2026-06 record 0.5 and are correct) record \cmd{CAL\_DUTY\_CYCLE} = 0.139 while the noise source runs at 50\%, so the stored
   noise-source OFF spectrum contains part of the ON signal. INSPECTA corrects this when it
   loads the file and prints a NOTE; spectra in K or Jy would otherwise be $\sim$1.7$\times$

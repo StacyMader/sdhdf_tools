@@ -83,9 +83,12 @@ good contribution is flagged in the output. Files without these data sets get al
 and weights of integration time $\times$ channel bandwidth.
 
 \paragraph{SDHDF versions.} The programs read SDHDF 2.x (Medusa, UWL), 3.0 and 4.0 (Apollo;
-\cmd{rpfits2sdhdf} output). Medusa data before MJD 59416 (2021-07-21) are not normalised by
-the number of hits: the astronomy and noise-source streams are on different scales, so absolute
-temperatures from those files are only valid against a calibrator observed the same day.
+\cmd{rpfits2sdhdf} output). Medusa data before MJD 59416 (2021-07-21) are not normalised by the number of hits: the
+astronomy and noise-source streams are on different scales, by a fixed factor
+$(n_{chan,astro}/n_{chan,cal})(1/32)(t_{dump,cal}/t_{dump,astro})$, which \cmd{sdhdf\_calibrate -norm}
+applies (the astronomy level equals the mean of the noise-source on and off levels divided by it,
+to 0.1\%, in 2021-06-16 data). Quotients within one stream, such as $(\mathrm{ON}-\mathrm{OFF})/\mathrm{OFF}$,
+do not depend on it.
 Some Apollo files (seen in 2026-10; files from 2025-11 and 2026-06 record 0.5 and are correct) record \cmd{CAL\_DUTY\_CYCLE} = 0.139 in
 \cmd{configuration/instrument\_configuration} while the noise source runs at the scheduled 50\%
 (\cmd{metadata/schedule}, \cmd{cal.duty\_cycle}), and splits the noise-source data with the
