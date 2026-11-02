@@ -45,21 +45,9 @@
 int calFlag = 1;                 // flag bad noise source channels (-noCalFlag turns this off)
 double crossCohMin = 0.5;        // noise source cross-term coherence below which the cross terms are not used
 int forceCross = 0;              // -forceCross: use the cross terms whatever their coherence
-// -polcal <file>: cross-term phase error psi (deg) against frequency (MHz), e.g. from tracks of a
-// polarised source; AB is multiplied by exp(-i psi) after the noise-source division
-#define MAX_POLCAL 65536
-int nPolcal = 0;
-double polcalFreq[MAX_POLCAL],polcalPsi[MAX_POLCAL];
-double polcalPsiAt(double f)
-{
-  int lo=0,hi=nPolcal-1,mid;
-  if (nPolcal==0) return 0;
-  if (f <= polcalFreq[0]) return polcalPsi[0];
-  if (f >= polcalFreq[hi]) return polcalPsi[hi];
-  while (hi-lo > 1) { mid=(lo+hi)/2; if (polcalFreq[mid] > f) hi=mid; else lo=mid; }
-  return polcalPsi[lo] + (polcalPsi[hi]-polcalPsi[lo])*(f-polcalFreq[lo])/(polcalFreq[hi]-polcalFreq[lo]);
-}
-int perPolFlux = 0;              // -perPolFlux: scale AA and BB by their own S_cal (T_cal), not by the mean
+// -pcm <file|auto|nearest>: PSRCHIVE polarimetric calibration model (noise-source Stokes + feed terms)
+char pcmFileArg[1024] = "";
+int pcmFeed = 0;                 // -pcmFeed: also invert the PCM's feed terms (b_1,b_2,r_1,r_2) on the sky
 
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity);
 
@@ -91,16 +79,16 @@ void help()
   printf("                  (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is\n");
   printf("                  printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation\n");
   printf("-forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)\n");
-  printf("-polcal <file>    Cross-term phase error to remove: text rows 'freq_MHz psi_deg' (# comments),\n");
-  printf("                  increasing frequency, linearly interpolated. AB is multiplied by exp(-i psi) after\n");
-  printf("                  the noise-source division (receptor frame). psi is the noise source's circular\n");
-  printf("                  polarisation (assumed zero otherwise): ~-15 deg at 3.8 GHz (tracks of a polarised\n");
-  printf("                  source, 2020-01-30). Only affects U and V\n");
-  printf("-perPolFlux       Scale AA and BB each by its own noise-source flux density (or temperature, -tcal)\n");
-  printf("                  from the table, and AB by their geometric mean, instead of all by the mean of the\n");
-  printf("                  two. The tables' AA/BB ratio is the differential gain between the noise source and\n");
-  printf("                  the sky: without this, unpolarised sources leak into Q (AA-BB) by up to ~13%% at\n");
-  printf("                  3.8 GHz and ~20%% at 4 GHz. Stokes I changes only at second order\n");
+  printf("-pcm <file>       Polarimetric calibration with a PSRCHIVE model (.pcm, from tracks of PSR\n");
+  printf("                  J0437-4715; sdhdf_fetchFluxcal downloads the published ones): 'auto' or\n");
+  printf("                  'nearest' = the one nearest in time in the runtime directory, or a file. Uses the\n");
+  printf("                  noise source's measured Stokes (Q,U,V)/I instead of assuming it is 100%% linearly\n");
+  printf("                  polarised at 45 deg: removes the I -> AA-BB leakage and the U -> V phase error (up to\n");
+  printf("                  ~14%% and ~20 deg near 4 GHz). Stokes I changes at second order (by -q^2, q the noise\n");
+  printf("                  source's fraction along a receptor): -2%% at 3.8 GHz, where it brings 1934-638 to\n");
+  printf("                  the flux model (1.018 -> 1.000)\n");
+  printf("-pcmFeed          With -pcm: also invert the PCM's feed terms (b_1,b_2,r_1,r_2) on the sky. Changes\n");
+  printf("                  Q, U, V by <= 1%%; their sign and placement are not yet verified for the UWL\n");
   printf("-fluxcalMethod <n> Flux cal across frequency: 0 = nearest channel, 1 = spline (default), 2 = band mean\n");
   printf("-polcalMethod <n> Noise source across frequency: 0 = nearest channel, 1 = spline (default),\n");
   printf("                  2 = band mean, 3 = linear fit\n");
@@ -282,29 +270,13 @@ int main(int argc,char *argv[])
 	sscanf(argv[++i],"%d",&fluxCalMethod);
       else if (strcasecmp(argv[i],"-noCalFlag")==0)
 	calFlag=0;
-      else if (strcasecmp(argv[i],"-polcal")==0)
+      else if (strcasecmp(argv[i],"-pcm")==0)
 	{
-	  FILE *fp;
-	  char line[4096];
-	  double f,p;
-	  if (i+1 >= argc) { printf("ERROR: -polcal needs a file name\n"); exit(1); }
-	  if (!(fp = fopen(argv[++i],"r"))) { printf("ERROR: cannot open -polcal file %s\n",argv[i]); exit(1); }
-	  while (fgets(line,4096,fp))
-	    {
-	      if (line[0]=='#') continue;
-	      if (sscanf(line,"%lf %lf",&f,&p)==2 && isfinite(f) && isfinite(p) && nPolcal < MAX_POLCAL)
-		{
-		  if (nPolcal > 0 && f <= polcalFreq[nPolcal-1]) { printf("ERROR: -polcal file %s: frequencies must increase\n",argv[i]); exit(1); }
-		  polcalFreq[nPolcal] = f; polcalPsi[nPolcal++] = p*M_PI/180.0;
-		}
-	    }
-	  fclose(fp);
-	  if (nPolcal==0) { printf("ERROR: no 'freq_MHz psi_deg' rows in -polcal file %s\n",argv[i]); exit(1); }
-	  printf("Polarisation calibration %s: cross-term phase error at %d frequencies, %.1f-%.1f MHz\n",
-		 argv[i],nPolcal,polcalFreq[0],polcalFreq[nPolcal-1]);
+	  if (i+1 >= argc) { printf("ERROR: -pcm needs a file name, 'auto' or 'nearest'\n"); exit(1); }
+	  strcpy(pcmFileArg,argv[++i]);
 	}
-      else if (strcasecmp(argv[i],"-perPolFlux")==0)
-	perPolFlux = 1;
+      else if (strcasecmp(argv[i],"-pcmFeed")==0)
+	pcmFeed = 1;
       else if (strcasecmp(argv[i],"-crossMin")==0)
 	sscanf(argv[++i],"%lf",&crossCohMin);
       else if (strcasecmp(argv[i],"-forceCross")==0)
@@ -328,6 +300,11 @@ int main(int argc,char *argv[])
     }
   if (setNpol)
     printf("WARNING: -p %d ignored: reducing the number of output polarisations is not implemented; all are written\n",out_npol);
+  if (pcmFileArg[0] && stabiliseType != 1)
+    {
+      printf("ERROR: -pcm needs the default stabilisation (-s 1)\n");
+      exit(1);
+    }
   printf("Processing: %d files\n",nFiles);
   for (i=0;i<nFiles;i++)
     {
@@ -393,6 +370,64 @@ int dataAreTimeSums(sdhdf_fileStruct *inFile)
   return sums;
 }
 
+
+// ---- -pcm: PSRCHIVE polarimetric calibration model (bri00e19), applied in the receptor frame ----
+static void pcm_mm(double complex A[2][2],double complex B[2][2],double complex out[2][2])
+{
+  int i,j;
+  double complex t[2][2];
+  for (i=0;i<2;i++) for (j=0;j<2;j++) t[i][j] = A[i][0]*B[0][j] + A[i][1]*B[1][j];
+  for (i=0;i<2;i++) for (j=0;j<2;j++) out[i][j] = t[i][j];
+}
+static void pcm_dag(double complex A[2][2],double complex out[2][2])
+{
+  double complex t[2][2] = {{conj(A[0][0]),conj(A[1][0])},{conj(A[0][1]),conj(A[1][1])}};
+  out[0][0]=t[0][0]; out[0][1]=t[0][1]; out[1][0]=t[1][0]; out[1][1]=t[1][1];
+}
+// The stabilised products (each divided by the measured noise-source product, i.e. assuming the
+// noise source is AA = BB = AB = 1: 100% linear at 45 deg to the receptors) are multiplied by the
+// noise source's actual products from the PCM, and the feed terms are then inverted:
+//   noise source: C = B rho_cal B^dag, rho_cal from the PCM's (Q,U,V)/I;
+//   feed (only with -pcmFeed): F = B J(b1) J(b2) J(r1) J(r2) B^dag, rho_sky = F^-1 rho F^-dag;
+// B is the change from PSRCHIVE's basis to the receptors (feed angle -45 deg, as for the
+// parallactic-angle rotation); the Jones forms follow sdhdf_formPCM_response (exp(b sigma_x),
+// exp(b sigma_y), exp(i r sigma_x), exp(i r sigma_y)). The noise source is coupled after the feed.
+// Tested (2026-11-02, B0521-365/B0537-441 tracks 2020-01-30 and 1934-638 rise-to-set 2021-06-16): the
+// noise-source part removes the I -> AA-BB leakage (11-19% -> 1-2% at 3.8-4.0 GHz) and the U -> V
+// phase error (V 2PA term 1.1 -> 0.1%). The feed terms change Q, U, V by <= 0.8% and the tests could
+// not confirm their sign or where they act, so they are optional
+static void pcm_correct(double q,double u,double v,double b1,double b2,double r1,double r2,int calOnly,
+			float *aa,float *bb,float *rab,float *iab)
+{
+  double a = -45.0*M_PI/180.0, s = sin(a), c = cos(a);
+  double complex B[2][2] = {{-I*s, I*c},{I*c, I*s}}, Bd[2][2];
+  double complex rc[2][2] = {{0.5*(1+q), 0.5*(u - I*v)},{0.5*(u + I*v), 0.5*(1-q)}};
+  double complex C[2][2], AB;
+  pcm_dag(B,Bd);
+  pcm_mm(B,rc,C); pcm_mm(C,Bd,C);
+  {
+    double complex F[2][2], Fi[2][2], Fid[2][2], det;
+    AB = ((double)*rab + I*(double)*iab) * 2*C[1][0];
+    double complex rho[2][2] = {{(double)*aa * 2*creal(C[0][0]), conj(AB)},{AB, (double)*bb * 2*creal(C[1][1])}};
+    if (!calOnly)
+      {
+	double complex J4[2][2] = {{cosh(b1), sinh(b1)},{sinh(b1), cosh(b1)}};
+	double complex J5[2][2] = {{cosh(b2), -I*sinh(b2)},{I*sinh(b2), cosh(b2)}};
+	double complex J6[2][2] = {{cos(r1), I*sin(r1)},{I*sin(r1), cos(r1)}};
+	double complex J7[2][2] = {{cos(r2), sin(r2)},{-sin(r2), cos(r2)}};
+	pcm_mm(J4,J5,F); pcm_mm(F,J6,F); pcm_mm(F,J7,F);
+	pcm_mm(B,F,F); pcm_mm(F,Bd,F);
+	det = F[0][0]*F[1][1] - F[0][1]*F[1][0];
+	Fi[0][0] =  F[1][1]/det; Fi[0][1] = -F[0][1]/det;
+	Fi[1][0] = -F[1][0]/det; Fi[1][1] =  F[0][0]/det;
+	pcm_dag(Fi,Fid);
+	pcm_mm(Fi,rho,rho); pcm_mm(rho,Fid,rho);
+      }
+    *aa = creal(rho[0][0]); *bb = creal(rho[1][1]);
+    *rab = creal(rho[1][0]); *iab = cimag(rho[1][0]);
+  }
+}
+
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity)
 {
   int timeSums;
@@ -448,6 +483,8 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
   double alpha = -45.0*M_PI/180.0; // FIX ME
   double fluxScale;
   char obsDir[1024];
+  sdhdf_pcmStruct pcm;
+  int usePcm = 0;
 
 
   
@@ -486,6 +523,13 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
     sdhdf_loadFluxCal(fluxCal,&nFluxCalChan,obsDir,inFile->primary[0].rcvr,fluxCalFile,(float)(inFile->beam[0].bandData[0].astro_obsHeader[0].mjd + inFile->beam[0].bandData[0].astro_obsHeader[0].fractional_mjd)); 
   else
     sdhdf_loadTcal(fluxCal,&nFluxCalChan,obsDir,inFile->primary[0].rcvr,"tcal_noflag.dat");  // Note this is a text file -- FIX ME -- should make consistent with fluxcal
+  if (pcmFileArg[0])
+    {
+      char pf[1024];
+      strcpy(pf,pcmFileArg); // resolved per file for auto/nearest
+      sdhdf_loadPCMmodel(&pcm,obsDir,inFile->primary[0].rcvr,pf,(float)(inFile->beam[0].bandData[0].astro_obsHeader[0].mjd + inFile->beam[0].bandData[0].astro_obsHeader[0].fractional_mjd));
+      usePcm = 1;
+    }
   
   // FIX ME: SHOULD KNOW IF DATA FLAGGED OR NOT HERE IN THE FLUX CAL
   // SHOULD SET FLAGS AT END TO SAY WHAT HAS NOT BEEN CORRECTLY FLAGGED
@@ -909,23 +953,11 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 		    {
 		      fprintf(debugOut1,"%.6f %g %g %g %g %g %g\n",freq,fluxValAA,fluxValBB,cal_aa,cal_bb,cal_rab,cal_iab);
 		    }
-		  // -perPolFlux: each receptor on its own noise-source scale (S_cal,AA or S_cal,BB; T_cal with
-		  // -tcal) instead of the common (AA+BB)/2. Removes the differential gain between the noise
-		  // source and the sky (I leaking into AA-BB: ~13% at 3.8 GHz); AA+BB changes only at second order
-		  if (perPolFlux && fluxValAA > 0 && fluxValBB > 0)
+		  if (usePcm && !crossBad)
 		    {
-		      double sum = fluxValAA + fluxValBB;
-		      stabilised_aa  *= 2*fluxValAA/sum;
-		      stabilised_bb  *= 2*fluxValBB/sum;
-		      stabilised_rab *= 2*sqrt(fluxValAA*fluxValBB)/sum;
-		      stabilised_iab *= 2*sqrt(fluxValAA*fluxValBB)/sum;
-		    }
-		  if (nPolcal > 0) // remove the cross-term phase error psi: AB -> AB exp(-i psi)
-		    {
-		      double ps = polcalPsiAt(freq);
-		      double r0 = stabilised_rab, i0 = stabilised_iab;
-		      stabilised_rab =  r0*cos(ps) + i0*sin(ps);
-		      stabilised_iab = -r0*sin(ps) + i0*cos(ps);
+		      double pq,pu,pv,b1,b2,r1,r2;
+		      sdhdf_pcmAt(&pcm,freq,&pq,&pu,&pv,&b1,&b2,&r1,&r2);
+		      pcm_correct(pq,pu,pv,b1,b2,r1,r2,!pcmFeed,&stabilised_aa,&stabilised_bb,&stabilised_rab,&stabilised_iab);
 		    }
 		  // Form Jones matrix
 		  sdhdf_complex_matrix_2x2(rho,stabilised_aa,stabilised_rab-I*stabilised_iab,
@@ -1024,6 +1056,7 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
   
   free(inFile); free(outFile);
   free(fluxCal);
+  if (usePcm) free(pcm.freq);
   free(calValid);
   free(fluxCalFreq); free(fluxCalValAA); free(fluxCalValBB);
 }

@@ -91,6 +91,16 @@ typedef struct sdhdf_fluxCalibration {
   float scalBB;
 } sdhdf_fluxCalibration;
 
+// Polarimetric calibration model (PSRCHIVE .pcm file): per channel, the noise source's Stokes
+// (Q,U,V)/I and the feed parameters b_1, b_2, r_1, r_2 (Britton 2000, PSRCHIVE "bri00e19"); only
+// channels valid in both tables are kept
+typedef struct sdhdf_pcmStruct {
+  int n;
+  double *freq,*calQ,*calU,*calV,*b1,*b2,*r1,*r2;
+  double mjd;
+  char fname[1024];
+} sdhdf_pcmStruct;
+
 // RFI structure for persistent RFI
 typedef struct sdhdf_rfi {
   int type;
@@ -231,6 +241,9 @@ void sdhdf_get_pcmcal_stokes(double freq,sdhdf_calibration *polCal,int nPolCalCh
 void sdhdf_loadPCM(sdhdf_calibration *polCal,int *nPolCalChan,char *observatory, char *rcvr,char *pcmFile,int av,float av1freq,float av2freq,int pcmClear);
 void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile,float mjd);
 int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile);
+int sdhdf_nearestCalFile(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,const char *suffix,const char *label,char *calFile);
+void sdhdf_loadPCMmodel(sdhdf_pcmStruct *pcm,char *observatory,char *rcvr,char *pcmFile,float mjdObs);
+void sdhdf_pcmAt(sdhdf_pcmStruct *pcm,double freq,double *q,double *u,double *v,double *b1,double *b2,double *r1,double *r2);
 double sdhdf_calibratorFluxDensity(char *src,double fMHz);
 double sdhdf_planetDistanceKm(double mjd,int body);
 double sdhdf_calOffContamination(sdhdf_fileStruct *inFile);

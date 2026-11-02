@@ -2,7 +2,9 @@
 #
 # sdhdf_fetchFluxcal: download the Parkes UWL flux calibration (.fluxcal) files published at
 # https://www.parkes.atnf.csiro.au/observing/Calibration_and_Data_Processing_Files.html
-# into the INSPECTA runtime directory, so that sdhdf_calibrate -fluxcal auto/nearest can use them.
+# into the INSPECTA runtime directory, so that sdhdf_calibrate -fluxcal auto/nearest can use them,
+# and the polarimetric calibration (.pcm, PSRCHIVE solutions from PSR J0437-4715) files linked
+# from the same page, for sdhdf_calibrate -pcm.
 # Files already present are skipped. Needs curl.
 
 BASE="https://www.parkes.atnf.csiro.au/observing"
@@ -10,6 +12,7 @@ PAGE="$BASE/Calibration_and_Data_Processing_Files.html"
 DEST=""
 SRC="1934 0407"
 DRYRUN=0
+PCM=1
 
 usage()
 {
@@ -21,7 +24,8 @@ Command line arguments:
 -h               This help
 -d <directory>   Download into this directory
                  (default \$SDHDF_RUNTIME/observatory/parkes/calibration/UWL)
--src <name>      Only files from this calibrator: 1934 or 0407 (default: both)
+-src <name>      Only flux calibration files from this calibrator: 1934 or 0407 (default: both)
+-nopcm           Do not download the polarimetric calibration (.pcm) files
 -n               List the files that would be downloaded, without downloading
 
 Example:
@@ -37,6 +41,7 @@ while [ $# -gt 0 ]; do
     -d) DEST="$2"; shift ;;
     -src) SRC="$2"; shift ;;
     -n) DRYRUN=1 ;;
+    -nopcm) PCM=0 ;;
     *) echo "ERROR: unknown argument >$1<"; usage ;;
   esac
   shift
@@ -63,23 +68,28 @@ if ! curl -sSfL --retry 3 --max-time 120 "$PAGE" -o "$TMP/page.html"; then
 fi
 
 nNew=0; nHave=0; nFail=0
+paths=""
 for s in $SRC; do
-  for path in $(grep -oE "fluxcals/$s/[^\"' >]*\.fluxcal" "$TMP/page.html" | sort -u); do
+  paths="$paths $(grep -oE "fluxcals/$s/[^\"' >]*\.fluxcal" "$TMP/page.html" | sort -u)"
+done
+[ $PCM -eq 1 ] && paths="$paths $(grep -oE "pcm/[^\"' >]*\.pcm" "$TMP/page.html" | sort -u)"
+for s in x; do
+  for path in $paths; do
     f=$(basename "$path")
     if [ -f "$DEST/$f" ]; then
       nHave=$((nHave+1))
       continue
     fi
     if [ $DRYRUN -eq 1 ]; then
-      echo "would download: $f ($s)"
+      echo "would download: $f"
       nNew=$((nNew+1))
       continue
     fi
     # Download to a temporary file and only keep a complete FITS file: a truncated
-    # .fluxcal in the runtime directory would otherwise be picked by sdhdf_calibrate
+    # .fluxcal or .pcm in the runtime directory would otherwise be picked by sdhdf_calibrate
     if curl -sSfL --retry 3 --max-time 300 "$BASE/$path" -o "$TMP/$f" && [ "$(head -c 6 "$TMP/$f")" = "SIMPLE" ]; then
       mv "$TMP/$f" "$DEST/$f"
-      echo "downloaded: $f ($s)"
+      echo "downloaded: $f"
       nNew=$((nNew+1))
     else
       echo "WARNING: failed to download $BASE/$path"

@@ -429,16 +429,16 @@ Command line arguments:
                   (rotated with no cross power), the cross-pol outputs are set to 0 and a warning is
                   printed. AA+BB is unchanged. Per-pol AA/BB then assume no linear polarisation
 -forceCross       Use the noise source cross terms whatever their coherence (the old behaviour)
--polcal <file>    Cross-term phase error to remove: text rows 'freq_MHz psi_deg' (# comments),
-                  increasing frequency, linearly interpolated. AB is multiplied by exp(-i psi) after
-                  the noise-source division (receptor frame). psi is the noise source's circular
-                  polarisation (assumed zero otherwise): ~-15 deg at 3.8 GHz (tracks of a polarised
-                  source, 2020-01-30). Only affects U and V
--perPolFlux       Scale AA and BB each by its own noise-source flux density (or temperature, -tcal)
-                  from the table, and AB by their geometric mean, instead of all by the mean of the
-                  two. The tables' AA/BB ratio is the differential gain between the noise source and
-                  the sky: without this, unpolarised sources leak into Q (AA-BB) by up to ~13% at
-                  3.8 GHz and ~20% at 4 GHz. Stokes I changes only at second order
+-pcm <file>       Polarimetric calibration with a PSRCHIVE model (.pcm, from tracks of PSR
+                  J0437-4715; sdhdf_fetchFluxcal downloads the published ones): 'auto' or
+                  'nearest' = the one nearest in time in the runtime directory, or a file. Uses the
+                  noise source's measured Stokes (Q,U,V)/I instead of assuming it is 100% linearly
+                  polarised at 45 deg: removes the I -> AA-BB leakage and the U -> V phase error (up to
+                  ~14% and ~20 deg near 4 GHz). Stokes I changes at second order (by -q^2, q the noise
+                  source's fraction along a receptor): -2% at 3.8 GHz, where it brings 1934-638 to
+                  the flux model (1.018 -> 1.000)
+-pcmFeed          With -pcm: also invert the PCM's feed terms (b_1,b_2,r_1,r_2) on the sky. Changes
+                  Q, U, V by <= 1%; their sign and placement are not yet verified for the UWL
 -fluxcalMethod <n> Flux cal across frequency: 0 = nearest channel, 1 = spline (default), 2 = band mean
 -polcalMethod <n> Noise source across frequency: 0 = nearest channel, 1 = spline (default),
                   2 = band mean, 3 = linear fit
@@ -505,7 +505,8 @@ Command line arguments:
 -h               This help
 -d <directory>   Download into this directory
                  (default $SDHDF_RUNTIME/observatory/parkes/calibration/UWL)
--src <name>      Only files from this calibrator: 1934 or 0407 (default: both)
+-src <name>      Only flux calibration files from this calibrator: 1934 or 0407 (default: both)
+-nopcm           Do not download the polarimetric calibration (.pcm) files
 -n               List the files that would be downloaded, without downloading
 
 Example:

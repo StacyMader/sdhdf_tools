@@ -813,8 +813,9 @@ void sdhdf_loadTcal(sdhdf_fluxCalibration *fluxCal,int *nFluxCal,char *observato
 // closest in time to mjdObs (from each file's STT_IMJD/STT_SMJD). Its name is copied
 // into fluxCalFile. Returns 1 if one was found, 0 if not
 //
-int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile)
+int sdhdf_nearestCalFile(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,const char *suffix,const char *label,char *fluxCalFile)
 {
+  size_t slen = strlen(suffix);
   char dirName[1024],fname[2048];
   DIR *dir;
   struct dirent *ent;
@@ -831,7 +832,7 @@ int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjd
       double smjd=0,mjd;
       size_t len = strlen(ent->d_name);
 
-      if (len < 8 || strcmp(ent->d_name+len-8,".fluxcal")!=0)
+      if (len <= slen || strcmp(ent->d_name+len-slen,suffix)!=0)
 	continue;
       sprintf(fname,"%s/%s",dirName,ent->d_name);
       fits_open_file(&fptr,fname,READONLY,&status);
@@ -861,10 +862,135 @@ int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjd
   closedir(dir);
   if (bestDiff < 0)
     return 0;
-  printf("Using flux calibration file %s: the nearest in time, observed %.1f days %s MJD %.3f\n",fluxCalFile,bestDiff,(bestMJD < mjdObs) ? "before" : "after",mjdObs);
+  printf("Using %s file %s: the nearest in time, observed %.1f days %s MJD %.3f\n",label,fluxCalFile,bestDiff,(bestMJD < mjdObs) ? "before" : "after",mjdObs);
   if (bestDiff > 30)
-    printf("WARNING: the nearest flux calibration file is %.0f days from the observation - the flux scale may be poor (sdhdf_fetchFluxcal downloads new ones)\n",bestDiff);
+    printf("WARNING: the nearest %s file is %.0f days from the observation (sdhdf_fetchFluxcal downloads new ones)\n",label,bestDiff);
   return 1;
+}
+
+int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile)
+{
+  return sdhdf_nearestCalFile(runtimeDir,observatory,rcvr,mjdObs,".fluxcal","flux calibration",fluxCalFile);
+}
+
+//
+// Load a PSRCHIVE polarimetric calibration model (.pcm): "auto" or "nearest" = the .pcm file in
+// <runtime>/observatory/<obs>/calibration/<rcvr>/ nearest in time; a name = a file there; a path = as given
+//
+void sdhdf_loadPCMmodel(sdhdf_pcmStruct *pcm,char *observatory,char *rcvr,char *pcmFile,float mjdObs)
+{
+  char runtimeDir[1024],fname[2048];
+  fitsfile *fptr;
+  int status=0,nchan=0,colnum,initflag=0,i,ncpar=0;
+  double *freq,*feed;
+  float *fwts,*cwts,*cal,n_fval=0;
+  double n_dval=0;
+  long imjd=0; double smjd=0;
+
+  if (getenv("SDHDF_RUNTIME")==0)
+    {
+      printf("ERROR: sdhdf_loadPCMmodel requires SDHDF_RUNTIME\n");
+      exit(1);
+    }
+  strcpy(runtimeDir,getenv("SDHDF_RUNTIME"));
+  if (strcmp(pcmFile,"auto")==0 || strcmp(pcmFile,"nearest")==0)
+    {
+      if (sdhdf_nearestCalFile(runtimeDir,observatory,rcvr,mjdObs,".pcm","polarimetric calibration (PCM)",pcmFile)==0)
+	{
+	  printf("ERROR: no .pcm files in %s/observatory/%s/calibration/%s (sdhdf_fetchFluxcal downloads them)\n",runtimeDir,observatory,rcvr);
+	  exit(1);
+	}
+    }
+  if (strchr(pcmFile,'/'))
+    snprintf(fname,sizeof(fname),"%s",pcmFile);
+  else
+    snprintf(fname,sizeof(fname),"%s/observatory/%s/calibration/%s/%s",runtimeDir,observatory,rcvr,pcmFile);
+  fits_open_file(&fptr,fname,READONLY,&status);
+  if (status)
+    {
+      fits_report_error(stderr,status);
+      printf("ERROR: cannot open PCM file %s\n",fname);
+      exit(1);
+    }
+  fits_read_key(fptr,TLONG,"STT_IMJD",&imjd,NULL,&status);
+  fits_read_key(fptr,TDOUBLE,"STT_SMJD",&smjd,NULL,&status);
+  status=0;
+  pcm->mjd = imjd + smjd/86400.0;
+  fits_movnam_hdu(fptr,BINARY_TBL,"FEEDPAR",0,&status);
+  fits_read_key(fptr,TINT,"NCHAN",&nchan,NULL,&status);
+  fits_read_key(fptr,TINT,"NCPAR",&ncpar,NULL,&status);
+  if (status || nchan<=0 || ncpar!=7)
+    {
+      fits_report_error(stderr,status);
+      printf("ERROR: PCM file %s: no FEEDPAR table with 7 parameters (only the bri00e19 model is supported)\n",fname);
+      exit(1);
+    }
+  freq = (double *)malloc(sizeof(double)*nchan);
+  feed = (double *)malloc(sizeof(double)*nchan*7);
+  fwts = (float *)malloc(sizeof(float)*nchan);
+  cwts = (float *)malloc(sizeof(float)*nchan);
+  cal  = (float *)malloc(sizeof(float)*nchan*3);
+  fits_get_colnum(fptr,CASEINSEN,"DAT_FREQ",&colnum,&status);
+  fits_read_col(fptr,TDOUBLE,colnum,1,1,nchan,&n_dval,freq,&initflag,&status);
+  fits_get_colnum(fptr,CASEINSEN,"DAT_WTS",&colnum,&status);
+  fits_read_col(fptr,TFLOAT,colnum,1,1,nchan,&n_fval,fwts,&initflag,&status);
+  fits_get_colnum(fptr,CASEINSEN,"DATA",&colnum,&status);
+  fits_read_col(fptr,TDOUBLE,colnum,1,1,nchan*7,&n_dval,feed,&initflag,&status);
+  fits_movnam_hdu(fptr,BINARY_TBL,"CAL_POLN",0,&status);
+  fits_get_colnum(fptr,CASEINSEN,"DAT_WTS",&colnum,&status);
+  fits_read_col(fptr,TFLOAT,colnum,1,1,nchan,&n_fval,cwts,&initflag,&status);
+  fits_get_colnum(fptr,CASEINSEN,"DATA",&colnum,&status);
+  fits_read_col(fptr,TFLOAT,colnum,1,1,nchan*3,&n_fval,cal,&initflag,&status);
+  if (status)
+    {
+      fits_report_error(stderr,status);
+      printf("ERROR: cannot read the FEEDPAR/CAL_POLN tables of %s\n",fname);
+      exit(1);
+    }
+  fits_close_file(fptr,&status);
+
+  pcm->freq = (double *)malloc(sizeof(double)*nchan*8);
+  pcm->calQ = pcm->freq + nchan;   pcm->calU = pcm->freq + 2*nchan; pcm->calV = pcm->freq + 3*nchan;
+  pcm->b1   = pcm->freq + 4*nchan; pcm->b2   = pcm->freq + 5*nchan; pcm->r1 = pcm->freq + 6*nchan;
+  pcm->r2   = pcm->freq + 7*nchan;
+  pcm->n = 0;
+  for (i=0;i<nchan;i++)
+    {
+      int k,ok = (fwts[i] > 0 && cwts[i] > 0 && isfinite(freq[i]));
+      for (k=0;k<7 && ok;k++) ok = isfinite(feed[i*7+k]);
+      for (k=0;k<3 && ok;k++) ok = isfinite(cal[i*3+k]);
+      if (!ok || (pcm->n > 0 && freq[i] <= pcm->freq[pcm->n-1])) continue;
+      pcm->freq[pcm->n] = freq[i];
+      pcm->calQ[pcm->n] = cal[i*3];   pcm->calU[pcm->n] = cal[i*3+1]; pcm->calV[pcm->n] = cal[i*3+2];
+      pcm->b1[pcm->n]   = feed[i*7+3]; pcm->b2[pcm->n] = feed[i*7+4];
+      pcm->r1[pcm->n]   = feed[i*7+5]; pcm->r2[pcm->n] = feed[i*7+6];
+      pcm->n++;
+    }
+  strcpy(pcm->fname,fname);
+  printf("PCM %s: observed MJD %.2f (%.0f days from the data), %d of %d channels valid, %.1f-%.1f MHz\n",
+	 fname,pcm->mjd,fabs(pcm->mjd-mjdObs),pcm->n,nchan,pcm->n ? pcm->freq[0] : 0,pcm->n ? pcm->freq[pcm->n-1] : 0);
+  if (pcm->n < 2)
+    {
+      printf("ERROR: PCM file %s has fewer than 2 valid channels\n",fname);
+      exit(1);
+    }
+  free(freq); free(feed); free(fwts); free(cwts); free(cal);
+}
+
+// Linear interpolation between valid PCM channels (the end values beyond the range)
+void sdhdf_pcmAt(sdhdf_pcmStruct *pcm,double f,double *q,double *u,double *v,double *b1,double *b2,double *r1,double *r2)
+{
+  int lo=0,hi=pcm->n-1,mid;
+  double w;
+  if (f <= pcm->freq[0]) hi = lo = 0;
+  else if (f >= pcm->freq[hi]) lo = hi;
+  else
+    while (hi-lo > 1) { mid=(lo+hi)/2; if (pcm->freq[mid] > f) hi=mid; else lo=mid; }
+  w = (hi==lo) ? 0 : (f-pcm->freq[lo])/(pcm->freq[hi]-pcm->freq[lo]);
+#define PCM_INTERP(x) ((x)[lo] + w*((x)[hi]-(x)[lo]))
+  *q = PCM_INTERP(pcm->calQ); *u = PCM_INTERP(pcm->calU); *v = PCM_INTERP(pcm->calV);
+  *b1 = PCM_INTERP(pcm->b1); *b2 = PCM_INTERP(pcm->b2); *r1 = PCM_INTERP(pcm->r1); *r2 = PCM_INTERP(pcm->r2);
+#undef PCM_INTERP
 }
 
 //
