@@ -64,6 +64,9 @@ void help()
   printf("                  centre of its averaged channels; each sub-band is fitted separately.\n");
   printf("                  Needed for the gain, efficiencies and SEFD\n");
   printf("-diameter <m>     Telescope diameter for the efficiencies (default 64)\n");
+  printf("-norm             UWL data from before MJD 59416 (2021-07-21), not normalised by the number of hits:\n");
+  printf("                  scale the noise-source calibration by the measured ratio of the two streams, mean(cal\n");
+  printf("                  on, cal off)/astronomy (as sdhdf_calibrate -normMeasured)\n");
   printf("-tb <K>           Planet (Jupiter, Venus) disk brightness temperature. Default only for Jupiter:\n");
   printf("                  136/140/142 K at 22.0/23.7/24.0 GHz, interpolated, held constant outside\n");
   printf("-csv <file>       Write the Jy/K factors (1/gain per pol) as a CSV for sdhdf_fluxScale\n");
@@ -436,7 +439,7 @@ int main(int argc,char *argv[])
 {
   int i,j,k,b,p,d;
   char fname[MAX_FILES][MAX_STRLEN];
-  int nFiles=0,nScan=0,allDumps=0,displayPlot=0;
+  int nFiles=0,nScan=0,allDumps=0,displayPlot=0,normHits=0;
   int sbList[64],nSb=0;
   double fr0=-1,fr1=-1,fluxSet=-1,diameter=64.0,tbSet=-1,beamLD=-1;
   char outName[MAX_STRLEN]="",csvName[MAX_STRLEN]="",csvTmbName[MAX_STRLEN]="";
@@ -470,6 +473,7 @@ int main(int argc,char *argv[])
       else if (strcmp(argv[i],"-csvTmb")==0) strcpy(csvTmbName,argv[++i]);
       else if (strcmp(argv[i],"-plot")==0) displayPlot=1;
       else if (strcmp(argv[i],"-noplot")==0) displayPlot=0;
+      else if (strcmp(argv[i],"-norm")==0) normHits=1;
       else if (argv[i][0]=='-') {printf("ERROR: unknown argument >%s<\n",argv[i]); exit(1);}
       else strcpy(fname[nFiles++],argv[i]);
     }
@@ -537,9 +541,9 @@ int main(int argc,char *argv[])
       // normalised by the number of hits, so they are on different (~1000x) scales. (Only for
       // files with noise source data: e.g. RPFITS conversions have none)
       fileHasCal = (inFile->beam[0].calBandHeader && inFile->beam[0].calBandHeader[0].nchan > 0);
-      if (fileHasCal && inFile->beam[0].bandData[0].astro_obsHeader[0].mjd < 59416)
+      if (fileHasCal && inFile->beam[0].bandData[0].astro_obsHeader[0].mjd < 59416 && !normHits)
 	printf("WARNING: %s is from before MJD 59416 (astronomy and noise source data not normalised by hits): "
-	       "temperatures, gain and efficiencies are not valid; beam widths and offsets are\n",fname[j]);
+	       "temperatures, gain and efficiencies are not valid without -norm; beam widths and offsets are\n",fname[j]);
       if (useRFI && nRFI < 0)
 	sdhdf_loadPersistentRFI(rfi,&nRFI,MAX_RFI,inFile->primary[0].telescope);
       if (nTcal==0 && fileHasCal)
@@ -641,6 +645,19 @@ int main(int argc,char *argv[])
 		  free(dc); free(tc);
 		  // Both receptors or neither: the band is then in K, or stays in counts
 		  if (haveCal < 2) {kPerCount[0]=kPerCount[1]=1; haveCal=0;} else haveCal=1;
+		  if (haveCal && normHits)
+		    {
+		      // measured from the two streams (the astronomy data are loaded only for this)
+		      double nf;
+		      sdhdf_loadBandData(inFile,b,i,1);
+		      nf = sdhdf_measuredNormFactor(inFile,b,i,0);
+		      sdhdf_releaseBandData(inFile,b,i,1);
+		      double nform = (double)nchan/(double)nc * (1.0/32.0) * inFile->beam[b].calBandHeader[i].dtime/bh->dtime;
+		      if (nf <= 0) {nf = nform; printf("WARNING: -norm %s %s: cannot measure the factor - using the formula\n",fname[j],bh->label);}
+		      kPerCount[0] *= nf; kPerCount[1] *= nf;
+		      printf("-norm %s %s: measured mean(cal on,off)/astronomy = %.5g (formula %.5g): K per count x %.5g\n",
+			     fname[j],bh->label,nf,nform,nf);
+		    }
 		}
 
 	      // No noise source: scale by the system temperature recorded in RPFITS, as pyspot does,

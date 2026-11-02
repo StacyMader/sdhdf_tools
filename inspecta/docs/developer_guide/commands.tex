@@ -450,6 +450,10 @@ Command line arguments:
                   nchan_astro and tdump_astro are the file's own unless -nchanAstro <n> and
                   -tdumpAstro <s> give the original values (data averaged before calibrating)
 -v, -V            Verbose; -V also writes sdhdf_calibrate.fluxcalInput and .interpolations
+-normMeasured     As -norm, but the factor is measured from the file: median of mean(cal on, cal off)
+                  / astronomy over the noise-source channels. Needed where the formula does not hold
+                  (2019 UWL data: ~16.7x the formula). Raw or time-averaged scans only, not ON-OFF
+                  differences (their astronomy data no longer match the noise source's levels)
 -opacity          Apply ITU-R P.676 atmospheric opacity correction using
                   ground weather recorded in the file (skipped with a
                   warning where weather data is unavailable, e.g. older
@@ -553,6 +557,9 @@ Command line arguments:
                   centre of its averaged channels; each sub-band is fitted separately.
                   Needed for the gain, efficiencies and SEFD
 -diameter <m>     Telescope diameter for the efficiencies (default 64)
+-norm             UWL data from before MJD 59416 (2021-07-21), not normalised by the number of hits:
+                  scale the noise-source calibration by the measured ratio of the two streams, mean(cal
+                  on, cal off)/astronomy (as sdhdf_calibrate -normMeasured)
 -tb <K>           Planet (Jupiter, Venus) disk brightness temperature. Default only for Jupiter:
                   136/140/142 K at 22.0/23.7/24.0 GHz, interpolated, held constant outside
 -csv <file>       Write the Jy/K factors (1/gain per pol) as a CSV for sdhdf_fluxScale

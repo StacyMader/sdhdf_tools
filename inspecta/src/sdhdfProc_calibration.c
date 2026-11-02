@@ -1169,3 +1169,67 @@ double sdhdf_calibratorFluxDensity(char *src,double fMHz)
     }
   return pow(10.0,logS);
 }
+
+// Measured hit-normalisation factor (pre-MJD 59416 data): median over the noise-source channels
+// and both receptors of mean(cal on, cal off) / astronomy, the astronomy averaged over its dumps
+// and over the channels within each noise-source channel. Both streams see the same sky and
+// system over the file, so their ratio is the scale between them. Not valid for ON-OFF
+// differences. timeSums: the astronomy data are sdhdf_modify -T sums (divided by their weights here).
+// Returns 0 if it cannot be measured
+double sdhdf_measuredNormFactor(sdhdf_fileStruct *inFile,int b,int j,int timeSums)
+{
+  int nc = inFile->beam[b].calBandHeader[j].nchan, ndc = inFile->beam[b].calBandHeader[j].ndump;
+  int nchan = inFile->beam[b].bandHeader[j].nchan, ndump = inFile->beam[b].bandHeader[j].ndump;
+  int i,k,d,p,n=0;
+  double *sum,*cnt,*r,res=0;
+  double af0 = inFile->beam[b].bandHeader[j].f0, af1 = inFile->beam[b].bandHeader[j].f1;
+  double cf0 = inFile->beam[b].calBandHeader[j].f0, cf1 = inFile->beam[b].calBandHeader[j].f1;
+  if (nc < 2 || ndc < 1 || nchan < nc || ndump < 1) return 0;
+  // channels mapped by the band headers' frequency ranges (the frequency arrays are not always
+  // loaded): astronomy channel i at af0 + (i+0.5)(af1-af0)/nchan, in noise-source channel
+  // floor((f-cf0)/(cf1-cf0) nc)
+  if (cf1 == cf0 || af1 == af0) return 0;
+  sum = (double *)calloc(2*nc,sizeof(double)); cnt = (double *)calloc(2*nc,sizeof(double));
+  r = (double *)malloc(sizeof(double)*2*nc);
+  for (p=0;p<2;p++)
+    {
+      float *a = (p==0) ? inFile->beam[b].bandData[j].astro_data.pol1 : inFile->beam[b].bandData[j].astro_data.pol2;
+      for (i=0;i<nchan;i++)
+	{
+	  double f = af0 + (i+0.5)*(af1-af0)/nchan;
+	  int kc = (int)floor((f-cf0)/(cf1-cf0)*nc);
+	  if (kc < 0 || kc >= nc) continue;
+	  for (d=0;d<ndump;d++)
+	    {
+	      double v = a[i+d*nchan];
+	      // time-weighted sums (sdhdf_modify -T): the mean is sum/weight, as sdhdf_calibrate uses
+	      if (timeSums)
+		{
+		  float *w = inFile->beam[b].bandData[j].astro_data.dataWeights;
+		  if (!w || !(w[i+d*nchan] > 0)) continue;
+		  v /= w[i+d*nchan];
+		}
+	      if (isfinite(v)) { sum[p*nc+kc] += v; cnt[p*nc+kc] += 1; }
+	    }
+	}
+      float *on  = (p==0) ? inFile->beam[b].bandData[j].cal_on_data.pol1 : inFile->beam[b].bandData[j].cal_on_data.pol2;
+      float *off = (p==0) ? inFile->beam[b].bandData[j].cal_off_data.pol1 : inFile->beam[b].bandData[j].cal_off_data.pol2;
+      for (k=0;k<nc;k++)
+	{
+	  double m=0,a0;
+	  if (cnt[p*nc+k] < 1) continue;
+	  for (d=0;d<ndc;d++) m += 0.5*(on[k+d*nc]+off[k+d*nc]);
+	  m /= ndc;
+	  a0 = sum[p*nc+k]/cnt[p*nc+k];
+	  if (a0 > 0 && m > 0 && isfinite(m)) r[n++] = m/a0;
+	}
+    }
+  if (n > 4)
+    {
+      // median
+      for (i=1;i<n;i++) { double t=r[i]; k=i-1; while (k>=0 && r[k]>t) { r[k+1]=r[k]; k--; } r[k+1]=t; }
+      res = (n%2) ? r[n/2] : 0.5*(r[n/2-1]+r[n/2]);
+    }
+  free(sum); free(cnt); free(r);
+  return res;
+}

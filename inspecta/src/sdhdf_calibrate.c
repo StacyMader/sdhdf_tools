@@ -47,7 +47,8 @@ double crossCohMin = 0.5;        // noise source cross-term coherence below whic
 int forceCross = 0;              // -forceCross: use the cross terms whatever their coherence
 // -pcm <file|auto|nearest>: PSRCHIVE polarimetric calibration model (noise-source Stokes + feed terms)
 char pcmFileArg[1024] = "";
-int pcmFeed = 0;                 // -pcmFeed: also invert the PCM's feed terms (b_1,b_2,r_1,r_2) on the sky
+int pcmFeed = 0;
+int normMeasured = 0;            // -normMeasured: hit-normalisation factor measured from the two streams                 // -pcmFeed: also invert the PCM's feed terms (b_1,b_2,r_1,r_2) on the sky
 
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity);
 
@@ -100,6 +101,10 @@ void help()
   printf("                  nchan_astro and tdump_astro are the file's own unless -nchanAstro <n> and\n");
   printf("                  -tdumpAstro <s> give the original values (data averaged before calibrating)\n");
   printf("-v, -V            Verbose; -V also writes sdhdf_calibrate.fluxcalInput and .interpolations\n");
+  printf("-normMeasured     As -norm, but the factor is measured from the file: median of mean(cal on, cal off)\n");
+  printf("                  / astronomy over the noise-source channels. Needed where the formula does not hold\n");
+  printf("                  (2019 UWL data: ~16.7x the formula). Raw or time-averaged scans only, not ON-OFF\n");
+  printf("                  differences (their astronomy data no longer match the noise source's levels)\n");
   printf("-opacity          Apply ITU-R P.676 atmospheric opacity correction using\n");
   printf("                  ground weather recorded in the file (skipped with a\n");
   printf("                  warning where weather data is unavailable, e.g. older\n");
@@ -257,6 +262,12 @@ int main(int argc,char *argv[])
 	{
 	  normCal=1;
 	  normAstro=1;
+	}
+      else if (strcmp(argv[i],"-normMeasured")==0)
+	{
+	  normCal=1;
+	  normAstro=1;
+	  normMeasured=1;
 	}
       else if (strcmp(argv[i],"-opacity")==0)
 	applyOpacity=1;
@@ -427,6 +438,7 @@ static void pcm_correct(double q,double u,double v,double b1,double b2,double r1
     *rab = creal(rho[1][0]); *iab = cimag(rho[1][0]);
   }
 }
+
 
 void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *fluxCalFile, int fluxCalMethod,int polCalMethod,int tcal,int verbose,char *args,double tdumpAstro,int setTdumpAstro,double tdumpCal,int nchanAstro,int setNchanAstro,int normCal,int normAstro,int applyOpacity)
 {
@@ -703,11 +715,25 @@ void processFile(char *fname,char *oname, int stabiliseType,int out_npol,char *f
 	      double tdumpCal = inFile->beam[b].calBandHeader[j].dtime;
 	      int nchanUse = setNchanAstro ? nchanAstro : inFile->beam[b].bandHeader[j].nchan;
 	      double tdumpUse = setTdumpAstro ? tdumpAstro : inFile->beam[b].bandHeader[j].dtime;
-	      if (timeSums==1 && !setTdumpAstro)
+	      if (timeSums==1 && !setTdumpAstro && !normMeasured)
 		printf("WARNING: %s: -norm on time-summed data: give the original dump time with -tdumpAstro\n",fname);
 	      normFactor = (double)nchanUse/(double)nchanCal * 1.0/(double)nbinCal * tdumpCal/tdumpUse;
-	      printf("-norm %s %s: nchan %d/%d, dump %g/%g s, %d bins: flux scale x %.5g\n",fname,
-		     inFile->beam[b].bandHeader[j].label,nchanUse,nchanCal,tdumpUse,tdumpCal,nbinCal,normFactor);
+	      if (normMeasured)
+		{
+		  double mf = sdhdf_measuredNormFactor(inFile,b,j,timeSums);
+		  if (mf > 0)
+		    {
+		      printf("-normMeasured %s %s: measured mean(cal on,off)/astronomy = %.5g (formula %.5g): flux scale x %.5g\n",
+			     fname,inFile->beam[b].bandHeader[j].label,mf,normFactor,mf);
+		      normFactor = mf;
+		    }
+		  else
+		    printf("WARNING: -normMeasured %s %s: cannot measure the factor - using the formula (%.5g)\n",
+			   fname,inFile->beam[b].bandHeader[j].label,normFactor);
+		}
+	      else
+		printf("-norm %s %s: nchan %d/%d, dump %g/%g s, %d bins: flux scale x %.5g\n",fname,
+		       inFile->beam[b].bandHeader[j].label,nchanUse,nchanCal,tdumpUse,tdumpCal,nbinCal,normFactor);
 	    }
 	  else if (inFile->beam[b].bandData[j].nAstro_obsHeader > 0 &&
 		   inFile->beam[b].bandData[j].astro_obsHeader[0].mjd < 59416 &&

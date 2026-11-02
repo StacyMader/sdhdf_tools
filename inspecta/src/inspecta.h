@@ -242,6 +242,7 @@ void sdhdf_loadPCM(sdhdf_calibration *polCal,int *nPolCalChan,char *observatory,
 void sdhdf_loadFluxCal(sdhdf_fluxCalibration *fluxCal,int *nFluxCalChan,char *observatory, char *rcvr,char *fluxCalFile,float mjd);
 int sdhdf_nearestFluxCal(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,char *fluxCalFile);
 int sdhdf_nearestCalFile(char *runtimeDir,char *observatory,char *rcvr,float mjdObs,const char *suffix,const char *label,char *calFile);
+double sdhdf_measuredNormFactor(sdhdf_fileStruct *inFile,int b,int j,int timeSums);
 void sdhdf_loadPCMmodel(sdhdf_pcmStruct *pcm,char *observatory,char *rcvr,char *pcmFile,float mjdObs);
 void sdhdf_pcmAt(sdhdf_pcmStruct *pcm,double freq,double *q,double *u,double *v,double *b1,double *b2,double *r1,double *r2);
 double sdhdf_calibratorFluxDensity(char *src,double fMHz);
