@@ -620,7 +620,14 @@ subtractions of each scan).}\label{fig:riseset}
 \item \textbf{Off-source level:} the reference scans' flux density (the system equivalent flux
   density) rises by 2.0--3.5\,Jy per unit airmass (spillover and atmosphere): 5--8\% between
   59$^\circ$ and 30$^\circ$. It cancels in ON$-$OFF when the reference is close in time and elevation.
-\item \textbf{The two references} agree to within $\pm$0.03\,Jy over the session (R2$-$R1).
+\item \textbf{The two references} agree to within $\pm$0.03\,Jy over the session (R2$-$R1: $-0.03$ to
+  $-0.02$\,Jy up to 2.6\,GHz, $+0.02$ to $+0.03$\,Jy above). The RACS-mid image at 1367\,MHz
+  (\cmd{RACS-MID1\_1921-64}, CASDA), smoothed to the Parkes beam of each band and scaled with
+  $\alpha=-0.7$ (\cmd{scripts/racs\_confusion.py}), predicts $+0.004$ to $+0.016$\,Jy: both positions are
+  empty to $\sim$0.01\,Jy, and the measured difference, whose sign changes with frequency, is not sky
+  sources (RACS lacks degree-scale Galactic emission, which may contribute). The faint sources in the
+  beam around 1934$-$638 (excluding it) add $-0.02$ to $+0.01$\,Jy, 0.1\% of the source. RACS-mid gives
+  1934$-$638 14.39\,Jy at 1367\,MHz, 0.96 of the Reynolds (1994) model.
 \item \textbf{Instrumental polarisation:} 1934$-$638 is unpolarised, and V/I is below 0.5\%. Q/I and
   U/I follow twice the parallactic angle with no constant term: the output is in the sky frame and the
   polarisation is fixed to the receptors. Rotated back to the receptor frame it is almost all in
