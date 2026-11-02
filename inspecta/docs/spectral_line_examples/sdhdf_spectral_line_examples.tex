@@ -572,9 +572,10 @@ P737 tracked 1934$-$638 with the UWL on 2021-06-16 from 12:09 to 21:57\,UT (Medu
 reference positions and the source: R1, ON, R2, ON, R1, \ldots{} (107 files: 53 on the source, 27 on
 each reference). R1 (19:36:00 $-$62:45:00, 62$'$ from the source) and R2 (19:45:00 $-$64:10:00,
 46$'$) were chosen as empty in an ASKAP map. Seven 128\,MHz sub-bands from 1.4 to 3.8\,GHz are
-calibrated to Jy, averaged to 1\,MHz channels and over the scan, and each ON scan has the
-reference before and after it subtracted. The source covers elevations 30--59$^\circ$ and
-parallactic angles $-77$ to $+104^\circ$.
+flagged and averaged over the scan; each ON scan has the reference before and after it subtracted
+\emph{in raw counts}, and the difference is calibrated to Jy with the ON scan's noise source and
+averaged to 1\,MHz channels. The source covers elevations 30--59$^\circ$ and parallactic angles $-77$
+to $+104^\circ$.
 
 \lstinputlisting[firstline=5]{scripts/ex11_riseset_uwl.sh}
 
@@ -582,13 +583,13 @@ parallactic angles $-77$ to $+104^\circ$.
 53 ON scans, El 30.5-59.3 deg, PA -77 to 104 deg
 band   MHz  I/model (R1, R2)      slope    R2-R1   SEFD     Q/I, U/I, V/I (%): median [5%, 95%] over PA
                                      /10deg   (Jy)    /airmass
-SB5    1408  1.000 (0.998, 1.002)  +0.0035  -0.013  +2.69     +0.5 [ -1.7, +1.9]   -0.1 [ -1.7, +1.8]   -0.0 [ -0.1, +0.1]
-SB8    1792  1.002 (1.001, 1.003)  +0.0009  -0.025  +3.22     +0.1 [ -1.3, +1.7]   -0.0 [ -1.3, +1.5]   +0.1 [ +0.0, +0.2]
-SB11   2176  0.993 (0.993, 0.995)  +0.0034  -0.028  +2.80     +0.1 [ -2.1, +2.1]   -0.2 [ -1.7, +1.9]   +0.0 [ -0.1, +0.1]
-SB14   2560  0.995 (0.995, 0.996)  -0.0016  -0.017  +2.63     -0.1 [ -2.2, +1.7]   -0.0 [ -1.5, +1.8]   -0.1 [ -0.2, +0.0]
-SB17   2944  0.996 (0.997, 0.995)  +0.0006  +0.024  +2.00     -0.0 [ -4.4, +4.3]   -0.6 [ -4.1, +3.8]   -0.3 [ -0.4, +0.0]
-SB20   3328  0.992 (0.996, 0.991)  +0.0036  +0.028  +2.17     +0.3 [ -4.7, +4.8]   -0.7 [ -5.1, +4.4]   -0.2 [ -0.3, -0.1]
-SB24   3840  1.018 (1.018, 1.016)  +0.0074  -0.010  +3.50     +0.8 [-15.7,+15.1]   -3.7 [-16.4,+15.6]   -0.0 [ -0.5, +0.4]
+SB5    1408  1.004 (1.004, 1.005)  +0.0047  -0.025  +2.69     +0.3 [ -0.9, +1.0]   -0.0 [ -1.4, +0.6]   -0.0 [ -0.1, +0.1]
+SB8    1792  1.006 (1.007, 1.005)  +0.0017  -0.029  +3.22     +0.1 [ -0.6, +0.6]   +0.0 [ -1.1, +0.4]   +0.1 [ +0.1, +0.2]
+SB11   2176  0.997 (0.995, 0.998)  +0.0042  -0.018  +2.80     -0.1 [ -1.2, +0.8]   -0.1 [ -1.5, +0.7]   +0.0 [ -0.1, +0.1]
+SB14   2560  1.000 (0.999, 1.000)  -0.0017  -0.021  +2.63     -0.2 [ -0.8, +0.6]   +0.1 [ -0.7, +0.9]   -0.1 [ -0.1, +0.0]
+SB17   2944  1.000 (1.000, 0.999)  -0.0003  +0.020  +2.00     -0.4 [ -2.2, +1.9]   -0.5 [ -2.0, +1.8]   -0.3 [ -0.4, +0.0]
+SB20   3328  0.996 (0.998, 0.996)  +0.0028  +0.026  +2.17     +0.0 [ -3.3, +2.9]   -0.8 [ -3.2, +2.7]   -0.2 [ -0.3, -0.1]
+SB24   3840  1.018 (1.019, 1.017)  +0.0064  +0.021  +3.50     -0.1 [-12.7,+12.1]   -2.7 [-12.8,+11.8]   -0.0 [ -0.5, +0.4]
 \end{lstlisting}
 
 \begin{figure}[h]
@@ -600,10 +601,19 @@ subtractions of each scan).}\label{fig:riseset}
 
 \paragraph{Notes.}
 \begin{itemize}
+\item \textbf{Subtract, then calibrate.} \cmd{sdhdf\_calibrate} rotates each file by its own
+  parallactic angle (plus a feed angle of $-45^\circ$). The OFF scan is mostly system noise
+  ($\sim$35\,Jy) with its own instrumental polarisation; calibrated separately, it is rotated by a
+  different angle from the ON scan, and the difference leaves a spurious polarisation. Here it doubles
+  the scan-to-scan scatter of Q/I and U/I (to 1--1.3\%); near a zenith transit, where the angle
+  changes by tens of degrees between OFF and ON, it reaches tens of per cent. Stokes I is not affected.
+  \cmd{sdhdf\_onoff} keeps the ON file's noise-source data, so the difference can be calibrated
+  directly. Averaging over the scan first (\cmd{-Tav}) matches the dump counts of the two scans;
+  \cmd{-tdumpAstro 29.95} keeps the \cmd{-norm} factor of the original 30\,s dumps.
 \item \textbf{Flux scale:} with the published flux-calibration table and \cmd{-norm}, the source is
-  0.99--1.02$\times$ the Reynolds (1994) model in every band. Without \cmd{-norm} it would be
-  21.4$\times$ too low.
-\item \textbf{Gain against elevation:} the ratio changes by less than 0.75\% per 10$^\circ$ in every band;
+  0.996--1.006$\times$ the Reynolds (1994) model from 1.4 to 3.3\,GHz and 1.018 at 3.8\,GHz (1.000 with
+  \cmd{-perPolFlux}, below). Without \cmd{-norm} it would be 21.4$\times$ too low.
+\item \textbf{Gain against elevation:} the ratio changes by less than 0.7\% per 10$^\circ$ in every band;
   the gain curve is flat over 30--59$^\circ$ and needs no correction at these elevations.
   Because the noise source is injected at the feed, a gain change is calibrated out anyway;
   what remains is the elevation dependence of the aperture efficiency.
@@ -612,25 +622,28 @@ subtractions of each scan).}\label{fig:riseset}
   59$^\circ$ and 30$^\circ$. It cancels in ON$-$OFF when the reference is close in time and elevation.
 \item \textbf{The two references} agree to within $\pm$0.03\,Jy over the session (R2$-$R1).
 \item \textbf{Instrumental polarisation:} 1934$-$638 is unpolarised, and V/I is below 0.5\%. Q/I and
-  U/I follow twice the parallactic angle with no constant term: the output is in the sky frame
-  (\cmd{sdhdf\_calibrate} rotates by the parallactic angle plus a feed angle of $-45^\circ$), and the
+  U/I follow twice the parallactic angle with no constant term: the output is in the sky frame and the
   polarisation is fixed to the receptors. Rotated back to the receptor frame it is almost all in
-  AA$-$BB: 0.3--1.1\% from 1.4 to 2.6\,GHz, 2.9 and 3.9\% at 2.9 and 3.3\,GHz, and 13.5\% at
+  AA$-$BB: within $\pm$0.5\% from 1.4 to 2.6\,GHz, 1.7 and 2.8\% at 2.9 and 3.3\,GHz, and 12.5\% at
   3.8\,GHz. That is a differential gain: the noise source does not divide between the two receptors
-  as unpolarised sky does, so AA/AA$_{cal}$ and BB/BB$_{cal}$ are scaled differently. Stokes I is not
-  affected.
+  as unpolarised sky does. The published flux-calibration tables measure it (their S$_{cal}$ for AA
+  and BB, from 1934$-$638, differ by the same ratio: 0.79 at 3.84\,GHz), but by default
+  \cmd{sdhdf\_calibrate} scales both receptors by their mean. \cmd{-perPolFlux} scales each by its own
+  value: rerun with \cmd{CALOPTS=-perPolFlux}, the leakage is $-0.7$ to $-1.1$\% from 1.4 to 3.3\,GHz and
+  0.0\% at 3.8\,GHz. The tables' AA/BB ratio drifts by a few per cent over months below 3\,GHz, so use
+  a table close in time.
 \item \textbf{The noise source's own polarisation.} \cmd{sdhdf\_calibrate} assumes the noise source is
   100\% linearly polarised at 45$^\circ$ to the receptors: it takes the differential gain from its AA and
-  BB, and sets the phase of its cross term to zero. A component along a receptor gives the
-  differential gain above. A circular component (Hobbs et al.\ 2019 report up to $\sim$30\% near
-  4\,GHz) makes the zero-phase assumption wrong, which rotates a source's U into V; an unpolarised
-  source cannot show it. Tracks of the polarised quasars B0521$-$365 and B0537$-$441 over 170--190$^\circ$
-  of parallactic angle (P960, 2020-01-30, noise-source calibrated as here) measure it: the phase error
-  is within $\pm5^\circ$ below 2.4\,GHz, $-6$ to $-9^\circ$ at 2.7--3.6\,GHz, and $-15$ and $-19^\circ$ at
-  3.84 and 3.97\,GHz (a circular fraction of 27--35\% of the linear). The same tracks give the AA$-$BB
-  leakage of I above to within 1--2\%, so both terms were stable from 2020-01 to 2021-06. Correcting
-  them is the calibration of van Straten (2004) and Ord et al.\ (2004, Section~2.1); it is not in
-  INSPECTA.
+  BB, and sets the phase of its cross term to zero. A circular component (Hobbs et al.\ 2019 report up to
+  $\sim$30\% near 4\,GHz) makes the zero-phase assumption wrong, which rotates a source's U into V; an
+  unpolarised source cannot show it. Tracks of the polarised quasars B0521$-$365 and B0537$-$441 over
+  170--190$^\circ$ of parallactic angle (P960, 2020-01-30) measure it: the phase error is within $\pm5^\circ$
+  below 2.4\,GHz, $-6$ to $-9^\circ$ at 2.7--3.6\,GHz, and $-15$ and $-19^\circ$ at 3.84 and 3.97\,GHz (a
+  circular fraction of 27--35\% of the linear). \cmd{-polcal <file>} removes it, given a table of
+  frequency and phase error; on the B0521$-$365 tracks the U-to-V leakage at 3.84\,GHz drops from 1.1\%
+  to 0.2\% of I. The same tracks give the AA$-$BB leakage of I above to within 1--2\%, so it was stable
+  from 2020-01 to 2021-06. The full calibration (van Straten 2004; Ord et al.\ 2004, Section~2.1) also
+  solves for the feed's own terms; these two options cover the largest.
 \end{itemize}
 
 %======================================================================
@@ -641,11 +654,12 @@ subtractions of each scan).}\label{fig:riseset}
   Where the noise-source cross terms are unusable (2022-02 to 2022-04 at 3.3\,GHz) only AA+BB
   is calibrated; the 1664\,MHz noise-source cross-term phase also jumped (179$^\circ$ to
   $-38^\circ$) between 2022-03-23 and 2022-04-14.
-\item \textbf{Instrumental polarisation} is not corrected: a differential gain between the noise
-  source and the sky (I leaks into AA$-$BB by 0.3--4\% up to 3.3\,GHz and 13.5\% at 3.8\,GHz) and a
-  cross-term phase error from the noise source's circular polarisation ($-15^\circ$ at 3.8\,GHz;
-  Hobbs et al.\ 2019 report up to $\sim$30\% circular near 4\,GHz); see Example~11. Stokes I is right;
-  Q, U and V need the calibration of Ord et al.\ (2004, Section~2.1).
+\item \textbf{Instrumental polarisation} is corrected only in part, and only on request:
+  \cmd{sdhdf\_calibrate -perPolFlux} removes the differential gain between the noise source and the
+  sky (I leaking into AA$-$BB, 12.5\% at 3.8\,GHz), and \cmd{-polcal} the cross-term phase error from the
+  noise source's circular polarisation ($-15^\circ$ at 3.8\,GHz); see Example~11. Only one phase-error
+  table exists (2020-01-30), and the feed's own terms are not solved for. For polarisation, subtract
+  the reference before calibrating (Example~11).
 \item \textbf{Line mapping with the UWL} is not shown: Example~9 is a continuum map. For a line,
   zoom on it before gridding (as in Example~7); baselines from the row ends also remove
   emission that is extended along the rows (e.g.\ Galactic HI), which needs a reference
