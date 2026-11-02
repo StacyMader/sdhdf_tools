@@ -21,6 +21,7 @@
 \small Revises G.~Hobbs, \emph{SDHDF spectral line processing} v0.9 (December 2019)}
 \date{}
 
+\setlength{\emergencystretch}{3em}
 \begin{document}
 \maketitle
 \tableofcontents
@@ -118,8 +119,25 @@ Every script starts by sourcing \cmd{env.sh}. Edit its data paths for your syste
   loads the file and prints a NOTE; spectra in K or Jy would otherwise be $\sim$1.7$\times$
   too high.
 \item The published Parkes flux-calibration tables cover 2020-07 onwards. They are fetched
-  with \cmd{sdhdf\_fetchFluxcal}, and \cmd{sdhdf\_calibrate -fluxcal nearest} picks the
-  table nearest in time.
+  with \cmd{sdhdf\_fetchFluxcal}. \cmd{sdhdf\_calibrate -fluxcal auto} (the default) uses the
+  table listed for the observation date, or the one nearest in time; \cmd{-fluxcal nearest}
+  always takes the nearest.
+\item \textbf{The UWL noise source got brighter between 2022-03-09 and 2022-03-18}: its flux
+  density rose by a factor 1.26--1.31 at 1.6--1.7\,GHz (1.49 at 3.3\,GHz), confirmed from the
+  raw 1934$-$638 data of P1073 and P798. The per-date tables follow it, so \cmd{-fluxcal auto}
+  is right on both sides. \cmd{-tcal} uses one static table (\cmd{tcal\_noflag.dat}), so
+  after the step its temperatures are $\sim$1.3$\times$ too low; a per-day $1/\eta_{MB}$
+  from 1934$-$638 cross scans (Example~6) absorbs this. Versions of
+  \cmd{sdhdf\_calibrate} before 2026-08-05 defaulted to a fixed post-step table
+  (\cmd{uwl\_220705\_132107.fluxcal}), which makes earlier data $\sim$1.3$\times$ too bright.
+\item \textbf{Noise-source cross terms:} the observatory history log
+  (\cmd{historyLog/} in the runtime's \cmd{observatory/parkes/}) records the cross-polarisation data of
+  UWL sub-bands 16 and 18--21 as corrupt for MJD 59623--59695 (2022-02-15 to 2022-04-28).
+  \cmd{sdhdf\_calibrate} prints the noise source's coherence
+  $|AB_{cal}|/\sqrt{AA_{cal}BB_{cal}}$ per band (normally $\sim$0.99); below \cmd{-crossMin}
+  (0.5) it calibrates AA and BB without the cross terms and sets the cross products to 0.
+  AA+BB is unaffected. Before this check, such bands had errors of up to $\pm$600\,K of
+  opposite sign in AA and BB.
 \end{itemize}
 
 %======================================================================
@@ -200,13 +218,19 @@ nearest reference, Doppler correct, average, baseline, and fit.
   channel of velocity error. Channels next to flagged data are flagged.
 \item \cmd{sdhdf\_sum -weight rms} weights each epoch and polarisation by $1/\sigma^2$
   from the line-free ranges given, and matches bands by frequency.
+\item \textbf{Errors.} In the P798 survey sums made this way, adjacent channels are almost
+  independent (lag-1 correlation 0.03--0.06), and Gaussian-amplitude errors from the channel
+  rms are right for the OH main lines and 1720\,MHz. Baseline structure makes them too small
+  at 3.3\,GHz (CH, by 10--15\%) and at 1612\,MHz (by $\sim$2$\times$). A check: fit the same
+  line shape at line-free velocities of the same spectrum; the scatter of those amplitudes
+  is the real error.
 \end{itemize}
 
 \begin{lstlisting}[language={}]
  1667.3590       OH: Hydroxyl radical
 # file band pol comp peak err v(km/s) err FWHM(km/s) err integ(km/s) err f(MHz) rms npts unit
-g300.85.sum.oh.bl.hdf band_zoom000 I 1 0.94348 0.028 3.1541 0.01  0.6990 0.024 0.70199 0.021 1667.341458 0.0556 285 Jy
-g300.85.sum.ch.bl.hdf band_zoom000 I 1 0.45862 0.023 3.3016 0.018 0.7364 0.044 0.35948 0.019 3335.444267 0.0675 570 Jy
+g300.85.sum.oh.bl.hdf band_zoom000 I 1 0.94329 0.028 3.1541 0.01  0.6990 0.024 0.70184 0.021 1667.341458 0.0556 285 Jy
+g300.85.sum.ch.bl.hdf band_zoom000 I 1 0.45857 0.023 3.3016 0.018 0.7364 0.044 0.35945 0.019 3335.444267 0.0674 570 Jy
 \end{lstlisting}
 
 \begin{figure}[h]
@@ -236,15 +260,14 @@ EW with NS scans. For a planet it computes the total flux density from the disk 
 time of observation (DE436 ephemeris). It then applies the beam-dilution factor
 $K=(1-e^{-x^2})/x^2$, with $x^2=\ln 2\,(\theta_{disk}/\theta_{beam})^2$ (Baars et al.), and
 deconvolves the disk from the fitted widths. A fit counts only if its peak is above
-$2\sigma$ and its width is determined. On 2010-04-04 the EW pol-A scan fails (peak
-$14\pm9\times10^{8}$\,K), so that epoch has no 23.77\,GHz entry and \cmd{sdhdf\_fluxScale}
+$2\sigma$ and its width is determined. On 2010-04-04 the EW pol-A scan fails (no determined peak or width), so that epoch has no 23.77\,GHz entry and \cmd{sdhdf\_fluxScale}
 uses the nearest other epoch.
 
 \begin{lstlisting}[language={}]
 # freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(") dDec(") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy)
 # Jupiter: disk 33.6" S_total 50.82 Jy K 0.8930 -> S 45.38 Jy (point-source equivalent)
-23769.984 AA 1.056 1.034 1.543 34.3  7.5 9.091 98.18 45.38 0.2003 0.1719 0.3278 490.16
-23769.984 BB 1.018 1.012 1.498 33.0  8.5 8.970 97.95 45.38 0.1976 0.1696 0.3032 495.61
+23769.984 AA 1.064 1.056 1.565 31.1 15.0 9.092 98.18 45.38 0.2003 0.1719 0.3385 490.10
+23769.984 BB 1.025 1.034 1.520 29.9 16.1 8.970 97.95 45.38 0.1976 0.1697 0.3130 495.58
 \end{lstlisting}
 
 \begin{figure}[h]
@@ -257,8 +280,13 @@ epoch).}\label{fig:jupiter}
 \cmd{-csv} writes Jy/K per epoch, IF and polarisation, and \cmd{-csvTmb} writes
 $1/\eta_{MB}$ (K of main-beam temperature per K of antenna temperature). Both are read by
 \cmd{sdhdf\_fluxScale} in Example~5. The Jy/K and SEFD depend only on the scans. The
-efficiencies also depend on the RPFITS $T_{sys}$ being right: \cmd{rpfits2sdhdf} reads 98
-and 49\,K for the two IFs, which still needs checking against the original reduction.
+efficiencies also depend on the RPFITS $T_{sys}$ being right. The RPFITS $T_{sys}$ is the
+backend's $T_{sys}/T_{cal}$ times the receiver's \cmd{calparam.dat} value (2.0\,K for both
+13\,mm IFs), written by \cmd{rpfits2sdhdf} to \cmd{legacy\_calparam}. For the first IF (98\,K)
+it agrees with an independent 13\,mm $T_{sys}$ of $\sim$97\,K from the Moon. The second IF
+records half as much (49\,K) on most nights, and is still $\sim$1.45$\times$ low in 2012 data
+with equal bandwidths, so its efficiencies are not physical. Jy/K and $T_{MB}$ are
+unaffected: Jupiter and the target share the same $T_{sys}$ scale in each IF.
 
 %======================================================================
 \section{Example 5 (RPFITS): NH$_3$ towards MMS10 in Jy and $T_{MB}$}
@@ -274,12 +302,12 @@ the table row of the same receiver and frequency ($\pm$5\,MHz) nearest in time:
 
 \begin{lstlisting}[language={}]
 # Gaussian:  peak err v err FWHM err integ err
-mms10.jy.z.bl.hdf  I 1 9.4644 0.16 5.2540 0.0068 0.8797 0.018 8.8626 0.18 ... Jy
+mms10.jy.z.bl.hdf  I 1 9.4722 0.16 5.2484 0.0068 0.8791 0.018 8.8642 0.18 ... Jy
 # hyperfine NH3_11:  A err v err FWHM err tau_tot err tau_main A*tau err Tex err Tpeak integ
-mms10.jy.z.bl.hdf  I 10.685 0.35 5.2425 0.0049 0.5929 0.013 4.555 0.27 2.277 48.667 1.5 ... Jy
+mms10.jy.z.bl.hdf  I 10.660 0.34 5.2369 0.0049 0.5914 0.012 4.587 0.26 2.293 48.898 1.5 ... Jy
 # hyperfine NH3_11 + NH3_22:  A err v err FWHM err tau_tot err tau2_tot err Tex err Trot err Tkin
-mms10.jy.z.bl.hdf  I 10.747 0.28 5.2452 0.0038 0.5982 0.0095 4.471 0.2 0.3671 0.021 13.51 0.28 12.58 0.18 13.69 ... Jy
-mms10.tmb.z.bl.hdf I  6.3065 0.16 5.2440 0.0038 0.5985 0.0095 4.493 0.2 0.3689 0.021  9.065 0.16 12.58 0.18 13.68 ... K
+mms10.jy.z.bl.hdf  I 10.725 0.27 5.2396 0.0038 0.5970 0.0094 4.498 0.2 0.3685 0.021 13.49 0.28 12.57 0.18 13.67 ... Jy
+mms10.tmb.z.bl.hdf I  6.0843 0.16 5.2384 0.0038 0.5973 0.0094 4.520 0.2 0.3702 0.021  8.843 0.16 12.57 0.18 13.67 ... K
 \end{lstlisting}
 
 \begin{figure}[h]
@@ -295,7 +323,7 @@ strengths $w_i$ from \cmd{\$SDHDF\_RUNTIME/spectralLines/hyperfine/}. With \cmd{
 and its own $\tau_{tot}$. The rotational temperature follows from
 $\tau_{22}/\tau_{11}=(20/9)\,e^{-41.5/T_{rot}}$, and $T_{kin}$ from Tafalla et al.\ (2004).
 $T_{rot}=12.6\pm0.2$\,K does not depend on the flux scale. $T_{ex}$, from
-$A=J(T_{ex})-J(2.73\,\mathrm{K})$, is only meaningful on the $T_{MB}$ scale: 9.1\,K here.
+$A=J(T_{ex})-J(2.73\,\mathrm{K})$, is only meaningful on the $T_{MB}$ scale: 8.8\,K here.
 The Gaussian and the hyperfine fits match scipy and pyspeckit on the same spectra.
 
 %======================================================================
@@ -309,7 +337,7 @@ Dec, recording each sub-band in its own file.
 \begin{lstlisting}[language={}]
 # freq(MHz) pol FWHM_RA(') FWHM_Dec(') FWHM/(lambda/D) dRA(") dDec(") T_peak(K) Tsys(K) S(Jy) Gain(K/Jy) eta_A eta_MB SEFD(Jy)
 1408.000 AA 14.586 14.619 1.277 -50.2 -12.9 9.241 22.10 14.89 0.6206 0.5327 0.7727 35.61
-1664.000 AA 12.003 12.002 1.240 -44.5 -19.2 7.879 19.42 14.17 0.5562 0.4774 0.6535 34.92
+1664.000 AA 12.028 12.015 1.242 -44.7 -18.9 7.855 19.37 14.17 0.5545 0.4760 0.6536 34.93
 3200.000 AA  6.492  6.467 1.288 -45.8 -20.4 4.196 18.65  8.975 0.4675 0.4013 0.5919 39.89
 3328.000 AA  6.394  6.252 1.307 -43.3 -20.1 3.491 17.07  8.641 0.4039 0.3467 0.5268 42.26
 \end{lstlisting}
@@ -337,9 +365,9 @@ each dump against the raster's reference dumps (nothing is averaged in time), an
 \lstinputlisting[firstline=7]{scripts/ex07_map_rpfits.sh}
 
 \begin{lstlisting}[language={}]
-equatorial peak: RA 19:01:55.9 Dec -36:56:56  274.44 K
-Galactic peak:   l 359.9357 b -17.8527  243.83 K
-separation: 20.8 arcsec (pixel-quantised)
+equatorial peak: RA 19:01:55.7 Dec -36:57:40  252.33 K
+Galactic peak:   l 359.9276 b -17.8606  258.09 K
+separation: 1.8 arcsec (pixel-quantised)
 \end{lstlisting}
 
 \begin{figure}[h]
@@ -350,10 +378,16 @@ peak pixel (right). Cells are 14.7$''$; the 13\,mm beam is about 1.1$'$.}\label{
 
 \cmd{wcs.coord\_sys} chooses the frame: \cmd{EQUATORIAL} (default), \cmd{GALACTIC}, or
 \cmd{AZ-EL} offsets from a fixed J2000 position (set \cmd{wcs.offset\_centre}), rotated by
-each dump's parallactic angle. The peaks of the two cubes agree to 1.4 cells; they are on
-different pixel grids. \cmd{BUNIT} is taken from the data's \cmd{UNIT} attribute (K here).
+each dump's parallactic angle. The peaks of the two cubes agree to 1.8$''$ (they are on
+different pixel grids). \cmd{BUNIT} is taken from the data's \cmd{UNIT} attribute (K here).
 \cmd{sdhdf\_referenced} blanks channels above 50\,K by default, as a guard against bad
 dumps; the maser is brighter, so the script turns that off.
+
+Each cell's value is a statistic of the dumps within the kernel: the default, \cmd{WGTMED}
+(weighted median, as in gridzilla), resists RFI in single dumps. For flagged, baselined
+inputs \cmd{MEAN} (\cmd{statistic: MEAN} in the configuration file) is $\sim$15\% less
+noisy. In the R CrA maps the two differ by $\pm$10--40\% from cell to cell, in both
+directions, and the median's extra noise raises the peak channel of weak lines.
 
 %======================================================================
 \section{Example 8 (SDHDF): Galactic HI in emission}
@@ -388,6 +422,9 @@ component also takes up any baseline error over the 120\,km/s fitted.
 \begin{itemize}
 \item \textbf{Polarisation} (2019 use case~2) is not covered: there is no tool yet for the
   polarisation calibration of UWL data with the noise source and a polarised calibrator.
+  Where the noise-source cross terms are unusable (2022-02 to 2022-04 at 3.3\,GHz) only AA+BB
+  is calibrated; the 1664\,MHz noise-source cross-term phase also jumped (179$^\circ$ to
+  $-38^\circ$) between 2022-03-23 and 2022-04-14.
 \item \textbf{Rise-to-set} observations (use case~7) are not covered; no such data were
   processed.
 \item \textbf{Mapping with the UWL:} no UWL scanning-map data were in hand. The path is the
@@ -396,14 +433,17 @@ component also takes up any baseline error over the 120\,km/s fitted.
   it for continuum or calibration.
 \item \textbf{The flux-calibration tables} published for 2022-10-16 and this session's own
   1934$-$638 solution differ by 12\% at 3.1--3.4\,GHz (Example~2).
-\item \textbf{13\,mm:} no atmospheric opacity correction is applied, so Jupiter and the
-  target must be at similar elevations; the efficiencies depend on the RPFITS $T_{sys}$
-  (Example~4).
+\item \textbf{13\,mm:} INSPECTA applies no atmospheric opacity correction to RPFITS data, so
+  Jupiter and the target must be at similar elevations, or the correction made outside it
+  (the R CrA reprocess uses a project script with ITU-R P.676 and the archived weather: slant
+  $\tau$ 0.09--0.26, net effect $-2$ to $+6$\%). The efficiencies depend on the RPFITS
+  $T_{sys}$ (Example~4). The DFB3 spurs (0.25\,MHz grid) and the 5.7--6.0\,MHz standing wave
+  are not removed; after $(S-R)/R$ they are small (ripple 0.1--0.25$\times$ the channel rms,
+  about one spur channel per four files), but weak lines are worth checking by eye.
 \item \textbf{\cmd{sdhdf\_referenced}} blanks channels above 50\,K unless
   \cmd{SDHDF\_REFERENCED\_SANITY\_MAX} is changed (Example~7).
 \item \textbf{Weather warnings:} files from before 2023 do not record ground weather, and
   \cmd{sdhdf\_calibrate -opacity} skips them with a warning (one per band).
-\item \textbf{\cmd{sdhdf\_describe}} treats an unknown option as a file name.
 \end{itemize}
 
 \section*{Reproducing this document}

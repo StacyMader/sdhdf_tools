@@ -86,6 +86,13 @@ and weights of integration time $\times$ channel bandwidth.
 \cmd{rpfits2sdhdf} output). Medusa data before MJD 59416 (2021-07-21) are not normalised by
 the number of hits: the astronomy and noise-source streams are on different scales, so absolute
 temperatures from those files are only valid against a calibrator observed the same day.
+Apollo (from 2025-04-06) records \cmd{CAL\_DUTY\_CYCLE} = 0.139 in
+\cmd{configuration/instrument\_configuration} while the noise source runs at the scheduled 50\%
+(\cmd{metadata/schedule}, \cmd{cal.duty\_cycle}), and splits the noise-source data with the
+recorded value: the off data contain a fraction $\beta=(D-d)/(1-d)=0.419$ of the on phase.
+\cmd{sdhdf\_loadBandData} corrects them, $\mathrm{off}=(\mathrm{off}-\beta\,\mathrm{on})/(1-\beta)$
+(\cmd{sdhdf\_calOffContamination}), and prints a NOTE; Medusa files record neither value and
+are unchanged. pyINSPECTA's \cmd{SubBand.calibrator\_dataset} applies the same correction.
 
 \paragraph{Environment.}
 \begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}\toprule
@@ -114,11 +121,16 @@ After that, \cmd{make; make install} is enough unless the build system changes. 
 needs a line in \cmd{src/Makefile.am} (\cmd{bin\_PROGRAMS} and \cmd{<name>\_SOURCES}) and a
 \cmd{./bootstrap}. \cmd{rpfits2sdhdf} has its own \cmd{Makefile} (it links the INSPECTA object
 files and the vendored RPFITS library); \cmd{sdhdf\_grid} installs with \cmd{pip install -e .}
-into its own virtual environment.
+into its own virtual environment. \cmd{python/} is pyINSPECTA (a git submodule): it reads SDHDF
+into xarray, including the noise-source on/off data (\cmd{SubBand.calibrator\_dataset}), and
+needs dask and xarray.
 
 \paragraph{Tests.} Regression tests run the installed programs on real data and compare with an
-independent implementation (numpy/scipy) or an accepted baseline: \cmd{./run\_tests.sh}
-(\textasciitilde 20\,s) or \cmd{./run\_tests.sh --slow} (adds a 126-row \cmd{sdhdf\_beamFit}
+independent implementation (numpy/scipy), an accepted baseline, or a check internal to the data
+(\cmd{sdhdf\_onoff}, \cmd{sdhdf\_sum}, the sinc regrid, \cmd{sdhdf\_lineFit},
+\cmd{sdhdf\_beamFit}, \cmd{sdhdf\_calibrate} with unusable cross terms, and pyINSPECTA's
+Apollo correction against the 32-bin noise-source profile): \cmd{./run\_tests.sh}
+(about a minute once the inputs are cut) or \cmd{./run\_tests.sh --slow} (adds a 126-row \cmd{sdhdf\_beamFit}
 comparison with pyspot, \textasciitilde 40\,min). They are kept in a separate repository
 (\cmd{mad134/inspecta-tests}).
 
