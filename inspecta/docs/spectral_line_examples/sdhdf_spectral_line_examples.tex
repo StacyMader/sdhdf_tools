@@ -561,6 +561,61 @@ and~7 go from antenna temperature to Jy or $T_{MB}$ with Jupiter tables.
 \end{itemize}
 
 %======================================================================
+\section{Example 11 (SDHDF): PKS 1934$-$638 from rise to set}
+
+P737 tracked 1934$-$638 with the UWL on 2021-06-16 from 12:09 to 21:57\,UT (Medusa, 30\,s dumps,
+262\,144 channels; before MJD 59416, so \cmd{-norm} is needed). Scans of 270\,s cycle between two
+reference positions and the source: R1, ON, R2, ON, R1, \ldots{} (107 files: 53 on the source, 27 on
+each reference). R1 (19:36:00 $-$62:45:00, 62$'$ from the source) and R2 (19:45:00 $-$64:10:00,
+46$'$) were chosen as empty in an ASKAP map. Seven 128\,MHz sub-bands from 1.4 to 3.8\,GHz are
+calibrated to Jy, averaged to 1\,MHz channels and over the scan, and each ON scan has the
+reference before and after it subtracted. The source covers elevations 30--59$^\circ$ and
+parallactic angles $-77$ to $+104^\circ$.
+
+\lstinputlisting[firstline=5]{scripts/ex11_riseset_uwl.sh}
+
+\begin{lstlisting}[language={}]
+53 ON scans, El 30.5-59.3 deg, PA -77 to 104 deg
+band  MHz   I/model: median (R1, R2)  slope per 10 deg El  R2-R1 (Jy)  SEFD-airmass slope (Jy)  Q/I  U/I  V/I
+SB5     1408  1.000 (0.998, 1.002)       +0.0035          -0.013           +2.69   +0.0052 [-0.0165,+0.0188] -0.0010 [-0.0168,+0.0178] -0.0004 [-0.0012,+0.0006]
+SB8     1792  1.002 (1.001, 1.003)       +0.0009          -0.025           +3.22   +0.0015 [-0.0132,+0.0168] -0.0001 [-0.0127,+0.0154] +0.0011 [+0.0005,+0.0018]
+SB11    2176  0.993 (0.993, 0.995)       +0.0034          -0.028           +2.80   +0.0006 [-0.0209,+0.0207] -0.0017 [-0.0174,+0.0192] +0.0005 [-0.0008,+0.0011]
+SB14    2560  0.995 (0.995, 0.996)       -0.0016          -0.017           +2.63   -0.0011 [-0.0215,+0.0165] -0.0002 [-0.0149,+0.0176] -0.0005 [-0.0015,+0.0003]
+SB17    2944  0.996 (0.997, 0.995)       +0.0006          +0.024           +2.00   -0.0001 [-0.0441,+0.0426] -0.0064 [-0.0409,+0.0377] -0.0028 [-0.0044,+0.0003]
+SB20    3328  0.992 (0.996, 0.991)       +0.0036          +0.028           +2.17   +0.0028 [-0.0474,+0.0485] -0.0071 [-0.0513,+0.0441] -0.0019 [-0.0030,-0.0007]
+SB24    3840  1.018 (1.018, 1.016)       +0.0074          -0.010           +3.50   +0.0079 [-0.1572,+0.1512] -0.0375 [-0.1642,+0.1560] -0.0003 [-0.0051,+0.0035]
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{figures/riseset_1934.pdf}
+\caption{1934$-$638 from rise to set: flux density over the Reynolds (1994) model against
+elevation (left), and Q/I and U/I against parallactic angle (mean of the two reference
+subtractions of each scan).}\label{fig:riseset}
+\end{figure}
+
+\paragraph{Notes.}
+\begin{itemize}
+\item \textbf{Flux scale:} with the published flux-calibration table and \cmd{-norm}, the source is
+  0.99--1.02$\times$ the Reynolds (1994) model in every band. Without \cmd{-norm} it would be
+  21.4$\times$ too low.
+\item \textbf{Gain against elevation:} the ratio changes by less than 0.75\% per 10$^\circ$ in every band;
+  the gain curve is flat over 30--59$^\circ$ and needs no correction at these elevations.
+  Because the noise source is injected at the feed, a gain change is calibrated out anyway;
+  what remains is the elevation dependence of the aperture efficiency.
+\item \textbf{Off-source level:} the reference scans' flux density (the system equivalent flux
+  density) rises by 2.0--3.5\,Jy per unit airmass (spillover and atmosphere): 5--8\% between
+  59$^\circ$ and 30$^\circ$. It cancels in ON$-$OFF when the reference is close in time and elevation.
+\item \textbf{The two references} agree to within $\pm$0.03\,Jy over the session (R2$-$R1).
+\item \textbf{Instrumental polarisation:} 1934$-$638 is unpolarised, and V/I is below 0.5\%. Q/I and
+  U/I follow twice the parallactic angle with no constant term: the output is in the sky frame,
+  and the polarisation is fixed to the feed. Fitted in the feed frame it is almost all in the
+  real part of the cross product: 0.4--1.1\% from 1.4 to 2.6\,GHz, 3.1 and 3.7\% at 2.9 and
+  3.3\,GHz, and 13.7\% at 3.8\,GHz. This is a leakage (or an error of the noise-source cross-term
+  calibration) that a polarisation calibration would remove (Section~\ref{sec:limits}); Stokes I is
+  not affected.
+\end{itemize}
+
+%======================================================================
 \section{Limitations and open issues}\label{sec:limits}
 \begin{itemize}
 \item \textbf{Polarisation} (2019 use case~2) is not covered: there is no tool yet for the
@@ -568,8 +623,7 @@ and~7 go from antenna temperature to Jy or $T_{MB}$ with Jupiter tables.
   Where the noise-source cross terms are unusable (2022-02 to 2022-04 at 3.3\,GHz) only AA+BB
   is calibrated; the 1664\,MHz noise-source cross-term phase also jumped (179$^\circ$ to
   $-38^\circ$) between 2022-03-23 and 2022-04-14.
-\item \textbf{Rise-to-set} observations (use case~7) are not covered; no such data were
-  processed.
+\item \textbf{Instrumental polarisation} at the 1--14\% level (Example~11) is not corrected.
 \item \textbf{Line mapping with the UWL} is not shown: Example~9 is a continuum map. For a line,
   zoom on it before gridding (as in Example~7); baselines from the row ends also remove
   emission that is extended along the rows (e.g.\ Galactic HI), which needs a reference
@@ -592,11 +646,11 @@ and~7 go from antenna temperature to Jy or $T_{MB}$ with Jupiter tables.
 \end{itemize}
 
 \section*{Reproducing this document}
-Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex10\_map\_13mm.sh} in order (Example~3 needs
+Run \cmd{scripts/ex01\_inspect.sh} to \cmd{ex11\_riseset\_uwl.sh} in order (Example~3 needs
 Example~2, Example~5 needs Example~4, Example~8 needs Example~3), then
 \cmd{\$PY scripts/make\_figures.py figures} and \cmd{latexmk -pdf} in this directory.
 Example~3 reads 14 raw UWL files (54\,GB); the whole set takes about 40 minutes on a laptop
 with the data on an external disk. Example~9 reads one sub-band of each of 212 files (a
-quarter of their 355\,GB) and takes about 45 minutes more. Example~10 reads 9\,GB and takes a few minutes.
+quarter of their 355\,GB) and takes about 45 minutes more. Example~10 reads 9\,GB and takes a few minutes. Example~11 reads seven sub-bands of 107 files (106\,GB) and takes about 25 minutes.
 
 \end{document}

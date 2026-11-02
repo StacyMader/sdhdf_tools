@@ -199,4 +199,34 @@ if os.path.exists(f"{W}/ex10/orionkl_h2o.fits"):
     fig.subplots_adjust(wspace=0.45)
     save(fig, "map_orionkl.pdf")
 
+# Example 11: 1934-638 rise to set: flux/model against elevation, Q/I and U/I against parallactic
+# angle, per band (mean of the ON-R1 and ON-R2 results of each scan)
+if os.path.exists(f"{W}/ex11/riseset.csv"):
+    rows = list(csv.DictReader(open(f"{W}/ex11/riseset.csv")))
+    bands = sorted({r["band"] for r in rows}, key=lambda b: float(next(r["freq_mhz"] for r in rows if r["band"] == b)))
+    cols = plt.cm.Blues(np.linspace(0.35, 1.0, len(bands)))
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.6), gridspec_kw={"wspace": 0.38})
+    for band, col in zip(bands, cols):
+        per = {}
+        for r in rows:
+            if r["band"] == band:
+                per.setdefault(r["scan"], []).append(r)
+        el = np.array([float(v[0]["el"]) for v in per.values()])
+        pa = np.array([float(v[0]["pa"]) for v in per.values()])
+        mean = lambda k: np.array([np.mean([float(x[k]) for x in v]) for v in per.values()])
+        lab = f"{float(per[next(iter(per))][0]['freq_mhz']):.0f} MHz"
+        axs[0].plot(el, mean("I_over_model"), "o", ms=2.5, color=col, label=lab)
+        o = np.argsort(pa)
+        axs[1].plot(pa[o], 100 * mean("Q_over_I")[o], "-o", ms=2, lw=0.6, color=col)
+        axs[2].plot(pa[o], 100 * mean("U_over_I")[o], "-o", ms=2, lw=0.6, color=col)
+    axs[0].set_xlabel("elevation (deg)")
+    axs[0].set_ylabel("S / Reynolds (1994) model")
+    axs[0].set_ylim(0.95, 1.05)
+    for ax, t in zip(axs[1:], ("Q/I (%)", "U/I (%)")):
+        ax.set_xlabel("parallactic angle (deg)")
+        ax.set_ylabel(t)
+    fig.legend(*axs[0].get_legend_handles_labels(), loc="upper center", ncol=len(bands), fontsize=7,
+               markerscale=2, bbox_to_anchor=(0.5, 1.06), handletextpad=0.2, columnspacing=0.8)
+    save(fig, "riseset_1934.pdf")
+
 print("figures written to", OUT)

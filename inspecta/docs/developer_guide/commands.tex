@@ -433,8 +433,10 @@ Command line arguments:
 -s <n>            Stabilisation by the noise source: 1 = AA/AA_cal, BB/BB_cal, cross terms /|AB_cal|^2
                   (default); 2 = cross terms /(|AB_cal| sqrt(AA_cal BB_cal)); 3 = AA, BB gains from AB_cal
 -p <n>            Number of output polarisations: not implemented, all are written (warning)
--norm             Rescale the flux cal by the astronomy/noise-source channel and dump ratio
-                  (needs -tdumpAstro <s> and -nchanAstro <n>)
+-norm             For UWL data from before MJD 59416 (2021-07-21), not normalised by the number
+                  of hits: scale by (nchan_astro/nchan_cal)(1/32)(tdump_cal/tdump_astro).
+                  nchan_astro and tdump_astro are the file's own unless -nchanAstro <n> and
+                  -tdumpAstro <s> give the original values (data averaged before calibrating)
 -v, -V            Verbose; -V also writes sdhdf_calibrate.fluxcalInput and .interpolations
 -opacity          Apply ITU-R P.676 atmospheric opacity correction using
                   ground weather recorded in the file (skipped with a
