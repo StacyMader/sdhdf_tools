@@ -12,8 +12,9 @@ GRID=${GRID:-$HOME/Applications/sdhdf_tools/sdhdf_grid/.venv/bin/sdhdf_grid}
 # the maser is brighter than that, so turn the guard off
 export SDHDF_REFERENCED_SANITY_MAX=0
 
-# Main-beam temperature scale at this tuning (22162-22418 MHz): Jupiter cross scans of the same
-# setup, as in Example 4. -csvTmb gives 1/eta_MB (T_MB per T_A), -csv gives Jy per K. With only
+# Flux-density scale at this tuning (22162-22418 MHz): Jupiter cross scans of the same setup, as
+# in Example 4. -csv gives Jy per K (masers are given in Jy); -csvTmb gives 1/eta_MB for a
+# main-beam temperature scale (extended emission). With only
 # ~18 points across Jupiter the per-epoch beam widths are noisy, so one main beam is used for all
 # epochs (-beamLD 1.41: FWHM = 1.41 lambda/D, the median of the fitted widths)
 mkdir -p jupiter && for f in $RPF13/n*/*_C_Jupiter*.rpf; do rpfits2sdhdf $f jupiter/ > /dev/null; done
@@ -23,13 +24,13 @@ for f in $RPF13/mms13_otf/*_MMS13_*.rpf; do
   b=$(basename $f .rpf)
   rpfits2sdhdf $f $b.hdf > /dev/null
   sdhdf_referenced $b.hdf $b.ref.hdf > /dev/null
-  # T_A -> T_MB with the nearest Jupiter epoch (jupiter_C_jy.csv instead gives Jy)
-  sdhdf_fluxScale -unit K jupiter_C_tmb.csv $b.ref.hdf $b.tmb.hdf | grep -o "band_SB0.*"
-  sdhdf_modify -lsr_regrid_sinc -e lsr $b.tmb.hdf > /dev/null
+  # T_A -> Jy with the nearest Jupiter epoch (-unit K with jupiter_C_tmb.csv gives T_MB)
+  sdhdf_fluxScale jupiter_C_jy.csv $b.ref.hdf $b.jy.hdf | grep -o "band_SB0.*"
+  sdhdf_modify -lsr_regrid_sinc -e lsr $b.jy.hdf > /dev/null
   # band_SB0 holds H2O (band_SB1, the narrow H2O IF, has no Jupiter scan at its tuning, so no
   # flux scale); zoom to +/-50 km/s around 22235.080 MHz
-  sdhdf_extractBand -b band_SB0 -e sb0 $b.tmb.lsr.hdf > /dev/null
-  sdhdf_extractBand -zoom 22231.37 22238.79 -e h2o $b.tmb.lsr.sb0.hdf > /dev/null
+  sdhdf_extractBand -b band_SB0 -e sb0 $b.jy.lsr.hdf > /dev/null
+  sdhdf_extractBand -zoom 22231.37 22238.79 -e h2o $b.jy.lsr.sb0.hdf > /dev/null
 done
 
 cat > galactic.yaml <<'EOF'
