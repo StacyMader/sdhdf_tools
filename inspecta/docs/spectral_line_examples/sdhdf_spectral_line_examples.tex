@@ -431,8 +431,10 @@ frame for a beam map.
 \lstinputlisting[firstline=5]{scripts/ex09_map_uwl.sh}
 
 \begin{lstlisting}[language={}]
-uwl_260623_135629
-uwl_260623_135855
+WARNING: uwl_260623_135629.SB0.bl.hdf band_SB0: noise-source OFF level 4.642e+05 = 65.9 x the median of the 212 files: band flagged (-calJump 3)
+WARNING: uwl_260623_135855.SB0.bl.hdf band_SB0: noise-source OFF level 1.587e+06 = 225.4 x the median of the 212 files: band flagged (-calJump 3)
+WARNING: uwl_260623_135629.SB7.bl.hdf band_SB7: noise-source OFF level 3.896e+05 = 29.2 x the median of the 212 files: band flagged (-calJump 3)
+WARNING: uwl_260623_135855.SB7.bl.hdf band_SB7: noise-source OFF level 1.428e+06 = 106.9 x the median of the 212 files: band flagged (-calJump 3)
 map1934_SB0.fits: 114 channels around 1408 MHz; peak 14.71 Jy/beam; Gaussian fit: peak 15.28, FWHM 16.03' x 16.00' (HLON, HLAT), centre (-9", -52"); rms away from the source 0.118
 map1934_SB7.fits: 56 channels around 2304 MHz; peak 11.07 Jy/beam; Gaussian fit: peak 11.58, FWHM 10.61' x 10.62' (HLON, HLAT), centre (-12", -47"); rms away from the source 0.095
 \end{lstlisting}
@@ -452,12 +454,14 @@ $-20$\,dB.}\label{fig:map1934}
 \item \textbf{Beam:} the map beam (16.0$'$ and 10.6$'$, circular) is the telescope beam
   (1.27\,$\lambda/D$ = 14.5$'$ and 8.9$'$) broadened by the gridding. The source lies within
   1$'$ of the map centre. Sidelobes are below the noise ($-21$\,dB).
-\item \textbf{Bad rows:} two rows have a broadband power jump of 20--75$\times$ in every
-  sub-band while the noise-source step stays normal, and calibrate to thousands of Jy.
+\item \textbf{Bad rows:} two rows have a broadband power jump (30--230$\times$ the usual level)
+  in every sub-band while the noise-source step stays normal, and calibrate to thousands of Jy.
   \cmd{sdhdf\_autoFlag -autoFlagDump} cannot be used to remove them: it flags dumps by their
   total power, and the 15\,Jy source on a $\sim$35\,Jy system raises that by up to 40\%, so it
-  removes the source too. \cmd{row\_check.py} rejects whole rows whose noise-source OFF level
-  exceeds 3$\times$ the session median.
+  removes the source too. \cmd{sdhdf\_autoFlag -calJump 3} instead compares each file's
+  noise-source OFF level (median over channels, per calibration dump) with the median over all
+  the files given, and flags the whole band of a file above 3$\times$ that. The noise-source
+  data travel with the files through the chain, so the check runs on the small final rows.
 \item \textbf{RFI:} the persistent-RFI list flags 72 of the 128 1-MHz channels at
   2240--2368\,MHz; the band median removes the remaining narrow spikes.
 \item These Apollo files record a 50\% noise-source duty cycle and need no correction (the

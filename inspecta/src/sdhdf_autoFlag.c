@@ -45,6 +45,11 @@ void flagPersistentRFI(sdhdf_fileStruct *inFile,sdhdf_rfi *rfi,int nRFI,int b,in
 void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rfi,int nTransientRFI,int b,int i);
 void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i);
 static int cmpFloat(const void *a,const void *b) {float x=*(const float *)a,y=*(const float *)b; return (x>y)-(x<y);}
+
+// -calJump: broadband power jumps found from the noise-source OFF level (see calJumpLevels)
+#define CALJUMP_MAXBAND 1024     // beams x bands per file
+static float calJumpLevel(sdhdf_fileStruct *inFile,int b,int i,int k);
+static void calJumpLevels(char fname[][MAX_STRLEN],int nFiles,float factor,float *fileMax,float *bandMedian);
 void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i);
 
 // Channel flags of one band of a -from file: a channel counts as flagged if it is flagged
@@ -75,6 +80,11 @@ void help()
   printf("-autoFlagDump <s>   Flag whole spectral dumps whose mean power (AA+BB, unflagged channels)\n");
   printf("                    is more than s x the robust sdev (1.4826 x MAD) above the median over\n");
   printf("                    the dumps, per band (e.g. RFI bursts; flag before sdhdf_modify -T)\n");
+  printf("-calJump <f>        Flag a band of a file whose noise-source OFF level (median over channels\n");
+  printf("                    of (AA+BB)/2) exceeds f x the median over all calibration dumps of all\n");
+  printf("                    the input files, in any calibration dump: a broadband power jump. Unlike\n");
+  printf("                    -autoFlagDump it is not tripped by a bright source (maps of calibrators).\n");
+  printf("                    Give all files of a session together (e.g. f = 3)\n");
   printf("-flag <f0> <f1>     Flag the channels between f0 and f1 MHz in every dump (repeatable)\n");
   printf("-unflag <f0> <f1>   Clear the flags between f0 and f1 MHz in every dump: those in the input\n");
   printf("                    file and those set by -persistent, -transient or -flag (repeatable;\n");
@@ -131,6 +141,8 @@ int main(int argc,char *argv[])
   char args[MAX_ARGLEN]="";
   int autoFlagDump=0;
   float autoFlagDump_sigma=3;
+  float calJump=0;
+  float *calJumpMax=NULL,*calJumpMedian=NULL;
   char fromFileName[MAX_STRLEN];
   fromBandStruct *fromBand=NULL;
   int nFromBand=0;
@@ -167,6 +179,8 @@ int main(int argc,char *argv[])
 	  sscanf(argv[++i],"%lf",&unflag_f1[nUnflag]);
 	  nUnflag++;
 	}
+      else if (strcasecmp(argv[i],"-calJump")==0)
+	sscanf(argv[++i],"%f",&calJump);
       else if (strcasecmp(argv[i],"-flag")==0)
 	{
 	  if (nManualRFI >= MAX_RFI)
@@ -190,6 +204,13 @@ int main(int argc,char *argv[])
     {
       fromBand = loadFromFlags(fromFileName,&nFromBand);
       printf("Loaded flags for %d band(s) from %s\n",nFromBand,fromFileName);
+    }
+
+  if (calJump > 0)
+    {
+      calJumpMax    = (float *)calloc((size_t)nFiles*CALJUMP_MAXBAND,sizeof(float));
+      calJumpMedian = (float *)calloc(CALJUMP_MAXBAND,sizeof(float));
+      calJumpLevels(fname,nFiles,calJump,calJumpMax,calJumpMedian);
     }
 
   for (ii=0;ii<nFiles;ii++)
@@ -260,6 +281,19 @@ int main(int argc,char *argv[])
 		flagAutoDump(inFile,autoFlagDump_sigma,b,i);
 	      if (fromFlag == 1)
 		flagFromFile(inFile,fromBand,nFromBand,b,i);
+	      if (calJump > 0)
+		{
+		  int k = b*inFile->beam[0].nBand + i;
+		  float med = (k < CALJUMP_MAXBAND) ? calJumpMedian[k] : 0;
+		  float mx  = (k < CALJUMP_MAXBAND) ? calJumpMax[(size_t)ii*CALJUMP_MAXBAND+k] : 0;
+		  if (med > 0 && mx > calJump*med)
+		    {
+		      unsigned long int n = (unsigned long int)inFile->beam[b].bandHeader[i].nchan*inFile->beam[b].bandHeader[i].ndump;
+		      memset(inFile->beam[b].bandData[i].astro_data.flag,1,n);
+		      printf("WARNING: %s %s: noise-source OFF level %.4g = %.1f x the median of the %d files: band flagged (-calJump %g)\n",
+			     fname[ii],inFile->beam[b].bandHeader[i].label,mx,mx/med,nFiles,calJump);
+		    }
+		}
 	      if (resetWeights==1)
 		{
 		  int k;
@@ -284,6 +318,7 @@ int main(int argc,char *argv[])
 
   free(inFile);
   free(outFile);
+  free(calJumpMax); free(calJumpMedian);
   for (i=0;i<nFromBand;i++)
     free(fromBand[i].flag);
   free(fromBand);
@@ -603,4 +638,77 @@ void flagNarrowRFI(sdhdf_fileStruct *inFile,int b,int i)
 	    flagDataPoint(inFile,b,i,j,s);	    
 	}
     }
+}
+
+// Noise-source OFF level of one band in one calibration dump k: the median over channels of
+// (AA+BB)/2 (non-finite and non-positive channels left out; NAN if none)
+static float calJumpLevel(sdhdf_fileStruct *inFile,int b,int i,int k)
+{
+  int j,n=0;
+  int nchan = inFile->beam[b].calBandHeader[i].nchan;
+  sdhdf_spectralDumpsStruct *off = &inFile->beam[b].bandData[i].cal_off_data;
+  float *v = (float *)malloc(sizeof(float)*nchan),med;
+  for (j=0;j<nchan;j++)
+    {
+      float x = 0.5*(off->pol1[k*nchan+j] + off->pol2[k*nchan+j]);
+      if (isfinite(x) && x > 0) v[n++] = x;
+    }
+  if (n==0) {free(v); return NAN;}
+  qsort(v,n,sizeof(float),cmpFloat);
+  med = (n%2) ? v[n/2] : 0.5*(v[n/2-1]+v[n/2]);
+  free(v);
+  return med;
+}
+
+// -calJump <factor>: a broadband power jump (interference or a transient) raises the whole
+// spectrum, and with it the noise-source OFF level, while the noise-source step stays normal; once
+// calibrated such data reach many times the true value. Flagging by total power
+// (-autoFlagDump) cannot be used where a bright source is mapped, since the source raises the
+// total power too (a 15 Jy source on a 35 Jy system: +40%). This pass reads the noise-source
+// OFF data of every input file, takes for each band the median level over all calibration dumps
+// of all files, and records each file's highest level: bands of files above <factor> x that
+// median are flagged entirely. Give all files of a session in one call (with one file the
+// reference is that file's own median, so only a jump in part of it can be seen).
+static void calJumpLevels(char fname[][MAX_STRLEN],int nFiles,float factor,float *fileMax,float *bandMedian)
+{
+  int ii,b,i,k,kb;
+  int nAlloc[CALJUMP_MAXBAND]={0},nVal[CALJUMP_MAXBAND]={0};
+  float *val[CALJUMP_MAXBAND]={NULL};
+  sdhdf_fileStruct *f = (sdhdf_fileStruct *)malloc(sizeof(sdhdf_fileStruct));
+
+  printf("-calJump %g: reading the noise-source OFF levels of %d files\n",factor,nFiles);
+  for (ii=0;ii<nFiles;ii++)
+    {
+      sdhdf_initialiseFile(f);
+      if (sdhdf_openFile(fname[ii],f,1)==-1) continue;
+      sdhdf_loadMetaData(f);
+      for (b=0;b<f->nBeam;b++)
+	for (i=0;i<f->beam[b].nBand;i++)
+	  {
+	    kb = b*f->beam[0].nBand + i;
+	    if (kb >= CALJUMP_MAXBAND || f->beam[b].calBandHeader[i].ndump <= 0) continue;
+	    sdhdf_loadBandData(f,b,i,3);
+	    for (k=0;k<f->beam[b].calBandHeader[i].ndump;k++)
+	      {
+		float x = calJumpLevel(f,b,i,k);
+		if (!isfinite(x)) continue;
+		if (x > fileMax[(size_t)ii*CALJUMP_MAXBAND+kb]) fileMax[(size_t)ii*CALJUMP_MAXBAND+kb] = x;
+		if (nVal[kb] == nAlloc[kb])
+		  {
+		    nAlloc[kb] = nAlloc[kb] ? 2*nAlloc[kb] : 256;
+		    val[kb] = (float *)realloc(val[kb],sizeof(float)*nAlloc[kb]);
+		  }
+		val[kb][nVal[kb]++] = x;
+	      }
+	  }
+      sdhdf_closeFile(f);
+    }
+  for (kb=0;kb<CALJUMP_MAXBAND;kb++)
+    {
+      if (nVal[kb]==0) continue;
+      qsort(val[kb],nVal[kb],sizeof(float),cmpFloat);
+      bandMedian[kb] = (nVal[kb]%2) ? val[kb][nVal[kb]/2] : 0.5*(val[kb][nVal[kb]/2-1]+val[kb][nVal[kb]/2]);
+      free(val[kb]);
+    }
+  free(f);
 }

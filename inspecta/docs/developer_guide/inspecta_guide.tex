@@ -128,7 +128,7 @@ needs dask and xarray.
 \paragraph{Tests.} Regression tests run the installed programs on real data and compare with an
 independent implementation (numpy/scipy), an accepted baseline, or a check internal to the data
 (\cmd{sdhdf\_onoff}, \cmd{sdhdf\_sum}, the sinc regrid, \cmd{sdhdf\_lineFit},
-\cmd{sdhdf\_beamFit}, \cmd{sdhdf\_calibrate} with unusable cross terms, and pyINSPECTA's
+\cmd{sdhdf\_beamFit}, \cmd{sdhdf\_calibrate} with unusable cross terms, \cmd{sdhdf\_autoFlag -calJump}, and pyINSPECTA's
 Apollo correction against the 32-bin noise-source profile): \cmd{./run\_tests.sh}
 (about a minute once the inputs are cut) or \cmd{./run\_tests.sh --slow} (adds a 126-row \cmd{sdhdf\_beamFit}
 comparison with pyspot, \textasciitilde 40\,min). They are kept in a separate repository

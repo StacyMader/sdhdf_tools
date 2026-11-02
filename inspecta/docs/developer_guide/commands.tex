@@ -309,6 +309,11 @@ Command line arguments:
 -autoFlagDump <s>   Flag whole spectral dumps whose mean power (AA+BB, unflagged channels)
                     is more than s x the robust sdev (1.4826 x MAD) above the median over
                     the dumps, per band (e.g. RFI bursts; flag before sdhdf_modify -T)
+-calJump <f>        Flag a band of a file whose noise-source OFF level (median over channels
+                    of (AA+BB)/2) exceeds f x the median over all calibration dumps of all
+                    the input files, in any calibration dump: a broadband power jump. Unlike
+                    -autoFlagDump it is not tripped by a bright source (maps of calibrators).
+                    Give all files of a session together (e.g. f = 3)
 -flag <f0> <f1>     Flag the channels between f0 and f1 MHz in every dump (repeatable)
 -unflag <f0> <f1>   Clear the flags between f0 and f1 MHz in every dump: those in the input
                     file and those set by -persistent, -transient or -flag (repeatable;

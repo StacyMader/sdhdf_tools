@@ -25,12 +25,14 @@ for f in $MAP1934/uwl_*.hdf; do
 done
 ls *.SB0.bl.hdf | wc -l
 
-# Two rows (13:56:29, 13:58:55) have a broadband power jump of 20-75x in every sub-band while the
+# Two rows (13:56:29, 13:58:55) have a broadband power jump (30-230x) in every sub-band while the
 # noise-source step stays normal; calibrated, they reach thousands of Jy. Dump flagging by total
-# power (sdhdf_autoFlag -autoFlagDump) would also remove the source, so whole rows are rejected
-# when their noise-source OFF level exceeds 3x the session median
-$PY $EX/row_check.py SB0 3 $MAP1934/uwl_*.hdf | xargs -n1 basename | sed 's/.hdf$//' > bad_rows.txt
-cat bad_rows.txt
+# power (-autoFlagDump) would also remove the source. -calJump flags a band of a file whose
+# noise-source OFF level (still in the files) exceeds 3x the median over all the files
+for sb in SB0 SB7; do
+  rm -f *.$sb.bl.cj.hdf
+  sdhdf_autoFlag -calJump 3 -e cj *.$sb.bl.hdf | grep -E "WARNING"
+done
 
 # Grid in offsets from the J2000 source position, in the Az/El frame (each dump rotated by
 # its parallactic angle): the beam stays fixed while the sky rotates. MEAN of the dumps
@@ -46,7 +48,7 @@ spectral:
   axis_type: FREQ
 EOF
   $GRID -c grid_$sb.yaml -B band_$sb --force -o map1934_$sb.fits \
-    $(ls *.$sb.bl.hdf | grep -v -f bad_rows.txt) 2>&1 | grep -E "Wrote map1934_$sb.fits"
+    *.$sb.bl.cj.hdf 2>&1 | grep -E "Wrote map1934_$sb.fits"
 done
 
 # Peak and 2-D Gaussian fit of the band-averaged image
