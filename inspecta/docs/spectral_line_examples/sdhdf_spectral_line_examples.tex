@@ -612,22 +612,25 @@ subtractions of each scan).}\label{fig:riseset}
   59$^\circ$ and 30$^\circ$. It cancels in ON$-$OFF when the reference is close in time and elevation.
 \item \textbf{The two references} agree to within $\pm$0.03\,Jy over the session (R2$-$R1).
 \item \textbf{Instrumental polarisation:} 1934$-$638 is unpolarised, and V/I is below 0.5\%. Q/I and
-  U/I follow twice the parallactic angle with no constant term: the output is in the sky frame,
-  and the polarisation is fixed to the feed. Fitted in the feed frame it is almost all in the
-  real part of the cross product: 0.4--1.1\% from 1.4 to 2.6\,GHz, 3.1 and 3.7\% at 2.9 and
-  3.3\,GHz, and 13.7\% at 3.8\,GHz. Stokes I is not affected.
-\item \textbf{The noise source's own polarisation} does not cause this. \cmd{sdhdf\_calibrate}
-  assumes the noise source is 100\% linearly polarised: it takes the differential gain from its AA
-  and BB and sets the phase of its cross term to zero. Hobbs et al.\ (2019) report up to $\sim$30\%
-  circular polarisation in the UWL noise source near 4\,GHz; that makes the zero-phase assumption
-  wrong and rotates U into V for a polarised source, but it cannot make an unpolarised source look
-  polarised. The leakage here is the feed's (receptors not quite orthogonal, or coupled). V/I stays
-  below 0.5\% while the leakage reaches 14\%, so in the calibrated data the leakage has the phase
-  of the noise-source cross term to within $\sim$2$^\circ$ at 3.8\,GHz. Correcting both needs the full
-  receiver model of van Straten (2004), as used by Ord et al.\ (2004, Section~2.1): long tracks of a
-  polarised source give the receiver's Jones matrix and the noise source's Stokes parameters, and
-  the noise source then tracks changes of gain and phase. An unpolarised source such as 1934$-$638
-  measures the leakage of I but not the noise source's polarisation.
+  U/I follow twice the parallactic angle with no constant term: the output is in the sky frame
+  (\cmd{sdhdf\_calibrate} rotates by the parallactic angle plus a feed angle of $-45^\circ$), and the
+  polarisation is fixed to the receptors. Rotated back to the receptor frame it is almost all in
+  AA$-$BB: 0.3--1.1\% from 1.4 to 2.6\,GHz, 2.9 and 3.9\% at 2.9 and 3.3\,GHz, and 13.5\% at
+  3.8\,GHz. That is a differential gain: the noise source does not divide between the two receptors
+  as unpolarised sky does, so AA/AA$_{cal}$ and BB/BB$_{cal}$ are scaled differently. Stokes I is not
+  affected.
+\item \textbf{The noise source's own polarisation.} \cmd{sdhdf\_calibrate} assumes the noise source is
+  100\% linearly polarised at 45$^\circ$ to the receptors: it takes the differential gain from its AA and
+  BB, and sets the phase of its cross term to zero. A component along a receptor gives the
+  differential gain above. A circular component (Hobbs et al.\ 2019 report up to $\sim$30\% near
+  4\,GHz) makes the zero-phase assumption wrong, which rotates a source's U into V; an unpolarised
+  source cannot show it. Tracks of the polarised quasars B0521$-$365 and B0537$-$441 over 170--190$^\circ$
+  of parallactic angle (P960, 2020-01-30, noise-source calibrated as here) measure it: the phase error
+  is within $\pm5^\circ$ below 2.4\,GHz, $-6$ to $-9^\circ$ at 2.7--3.6\,GHz, and $-15$ and $-19^\circ$ at
+  3.84 and 3.97\,GHz (a circular fraction of 27--35\% of the linear). The same tracks give the AA$-$BB
+  leakage of I above to within 1--2\%, so both terms were stable from 2020-01 to 2021-06. Correcting
+  them is the calibration of van Straten (2004) and Ord et al.\ (2004, Section~2.1); it is not in
+  INSPECTA.
 \end{itemize}
 
 %======================================================================
@@ -638,9 +641,10 @@ subtractions of each scan).}\label{fig:riseset}
   Where the noise-source cross terms are unusable (2022-02 to 2022-04 at 3.3\,GHz) only AA+BB
   is calibrated; the 1664\,MHz noise-source cross-term phase also jumped (179$^\circ$ to
   $-38^\circ$) between 2022-03-23 and 2022-04-14.
-\item \textbf{Instrumental polarisation} at the 1--14\% level (Example~11) is not corrected, and
-  \cmd{sdhdf\_calibrate} treats the noise source as 100\% linearly polarised, which it is not at
-  high frequencies (up to $\sim$30\% circular near 4\,GHz; Hobbs et al.\ 2019). Stokes I is right;
+\item \textbf{Instrumental polarisation} is not corrected: a differential gain between the noise
+  source and the sky (I leaks into AA$-$BB by 0.3--4\% up to 3.3\,GHz and 13.5\% at 3.8\,GHz) and a
+  cross-term phase error from the noise source's circular polarisation ($-15^\circ$ at 3.8\,GHz;
+  Hobbs et al.\ 2019 report up to $\sim$30\% circular near 4\,GHz); see Example~11. Stokes I is right;
   Q, U and V need the calibration of Ord et al.\ (2004, Section~2.1).
 \item \textbf{Line mapping with the UWL} is not shown: Example~9 is a continuum map. For a line,
   zoom on it before gridding (as in Example~7); baselines from the row ends also remove
