@@ -50,7 +50,7 @@ void help()
   printf("-h                This help\n");
   printf("-pol <polNum>     polNum = 0 for AA, 1 for BB, 2 for (AA+BB) (default)\n");
   printf("-src <name>       Define source name (if scan is across a known source)\n");
-
+  printf("-usePosStrings    Use RA_STR and DEC_STR instead of RA_DEG and DEC_DEG\n");
   printf("\n\n");
   printf("The output is an interactive plot with the following key presses available\n\n");
   printf("+                 Select next sub-band\n");
@@ -96,7 +96,8 @@ int main(int argc,char *argv[])
   float minx,maxx,miny,maxy;
   float mx,my;
   char key;
-
+  int usePosStrings=0;
+  
   float f0=-1;
   float f1=-1;;
   int fitted=0;
@@ -173,6 +174,8 @@ int main(int argc,char *argv[])
        strcpy(srcName,argv[++i]);
      else if (strcasecmp(argv[i],"-noWeights")==0)
        useWeights=0;
+     else if (strcasecmp(argv[i],"-usePosStrings")==0)
+       usePosStrings=1;
      else if (strcasecmp(argv[i],"-pol")==0) // 0 = AA, 1 = BB, 2 = I
        sscanf(argv[++i],"%d",&polChoice);
      else if (strcmp(argv[i],"-freqRange")==0)
@@ -243,6 +246,22 @@ int main(int argc,char *argv[])
       npol  = inFile->beam[ibeam].bandHeader[i].npol;
 
       sdhdf_loadBandData(inFile,ibeam,i,1);
+      if (usePosStrings==1)
+	{
+	  int k;
+	  double newRA,newDEC;
+	  for (k=0;k<inFile->beam[ibeam].bandHeader[i].ndump;k++)
+	    {
+	      newRA = turn_deg(hms_turn(inFile->beam[ibeam].bandData[i].astro_obsHeader[k].raStr));
+	      newDEC = turn_deg(dms_turn(inFile->beam[ibeam].bandData[i].astro_obsHeader[k].decStr));
+	      
+	      printf("(RA_STR,DEC_STR) = (%s,%s), (RA_DEG,DEC_DEG) = (%.2f,%.2f) setting to (%.2f,%2f)\n",inFile->beam[ibeam].bandData[i].astro_obsHeader[k].raStr,inFile->beam[ibeam].bandData[i].astro_obsHeader[k].decStr,inFile->beam[ibeam].bandData[i].astro_obsHeader[k].raDeg,inFile->beam[ibeam].bandData[i].astro_obsHeader[k].decDeg,newRA,newDEC);
+	      inFile->beam[ibeam].bandData[i].astro_obsHeader[k].raDeg = newRA;
+	      inFile->beam[ibeam].bandData[i].astro_obsHeader[k].decDeg = newDEC;
+	    }
+	}
+
+
       
       for (sub=0;sub<inFile->beam[ibeam].bandHeader[i].ndump;sub++)
  	{

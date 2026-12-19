@@ -317,6 +317,8 @@ int main(int argc,char *argv[])
       exit(1);
     }
   printf("Processing: %d files\n",nFiles);
+  printf("Flux cal file: %s\n",fluxCalFile);
+  printf("\n");
   for (i=0;i<nFiles;i++)
     {
       printf("Processing file: %s\n",fname[i]);

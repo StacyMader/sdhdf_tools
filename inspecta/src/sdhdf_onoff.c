@@ -101,6 +101,7 @@ int main(int argc,char *argv[])
   float sclA2=1.0,sclB2=1.0;
 
   int procType=1;
+  int setOutFile=0;
   
   FILE *fout;
 
@@ -160,7 +161,7 @@ int main(int argc,char *argv[])
 	  strcpy(batchFileName,argv[++i]);
 	}
       else if (strcmp(argv[i],"-o")==0)
-	strcpy(outFileName[0],argv[++i]);
+	{strcpy(outFileName[0],argv[++i]); setOutFile=1;}
     }
 
   if (strcmp(scaleOff,"NULL")!=0)
@@ -193,6 +194,7 @@ int main(int argc,char *argv[])
 	    {
 	      sscanf(line,"%s %s %s",fnameOn[nFiles],fnameOff[nFiles],outFileName[nFiles]);
 	      nFiles++;
+	      setOutFile=1;
 	      if (nFiles == MAX_FILES_BATCH)
 		{
 		  printf("ERROR: Need to increase MAX_FILES_BATCH in sdhdf_onoff.c\n");
@@ -203,6 +205,12 @@ int main(int argc,char *argv[])
 	}
       fclose(fin);
       printf("Loaded %d entires from %s\n",nFiles,batchFileName);
+    }
+
+  if (setOutFile==0)
+    {
+      printf("ERROR: Please set an output file name using the -o command line option\n");
+      exit(1);
     }
   
   for (ii=0;ii<nFiles;ii++)

@@ -159,7 +159,7 @@ int main(int argc,char *argv[])
 	iband = sdhdf_getBandID(inFile,argv[++i]);
     }
   */
-  
+
   // FIX THESE
   //  sdhdf_loadFrequencyAttributes(inFile,iband);
   //  sdhdf_loadDataAttributes(inFile,iband);
@@ -270,6 +270,24 @@ void plotSpectrum(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,double 
 			    {strcpy(yUnit,inFile->beam[ibeam].bandData[iband].astro_obsHeaderAttr[kk].value); break;}
 			}
 		    }
+		  //		  printf("Plot Spectrum here %d\n",inFile->beam[0].bandData[0].nAstro_obsHeaderAttributes_freq);
+		  {
+		    char key[1024];
+		    char value[1024];
+		    for (i=0;i<inFile->beam[ibeam].bandData[iband].nAstro_obsHeaderAttributes_freq;i++)
+		      {
+			//			printf("plotSpectrum: Loaded %d >%s< >%s<\n",i,inFile->beam[0].bandData[0].astro_obsHeaderAttr_freq[i].key,inFile->beam[0].bandData[0].astro_obsHeaderAttr_freq[i].value);
+			strcpy(key,inFile->beam[ibeam].bandData[iband].astro_obsHeaderAttr_freq[i].key);
+			strcpy(value,inFile->beam[ibeam].bandData[iband].astro_obsHeaderAttr_freq[i].value);
+			if (strcmp(key,"UNIT")==0)
+			  strcpy(freqUnit,value);
+			if (strcmp(key,"FRAME")==0)
+			  strcpy(freqFrame,value);
+			
+		      }
+		  }
+
+
 		  //  char freqFrame[MAX_STRLEN] = "[unknown]";
 		  //  char freqUnit[MAX_STRLEN] = "unknown";
 		  //		  printf("freqUnit = %s <<, freqFrame = %s\n",freqUnit,freqFrame);
@@ -474,7 +492,6 @@ void plotSpectrum(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,double 
       sprintf(legend,"Dec: %s",inFile->beam[ibeam].bandData[iband].astro_obsHeader[idump].decStr);
       cpgtext(minx+0.05*(maxx-minx),maxy-0.2*(maxy-miny),legend);
       cpgsch(1.4);
-      
       if (molecularLines==1 || molecularLines==2)
 	{
 	  for (i=0;i<nFreq;i++)	    
@@ -514,13 +531,14 @@ void plotSpectrum(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,double 
 	    {
 	      cpgsci(1); cpgline(i-1-i0,freq+i0,pol1+i0); cpgsci(1);
 	      if (npol > 1)
-		{
+		{ 
 		  cpgsci(2); cpgline(i-1-i0,freq+i0,pol2+i0); cpgsci(1);
 		}
 	    }
 	}
       else
 	{
+	  printf("Point C\n");
 	  cpgsci(1); cpgline(nchan,freq,pol1); cpgsci(1);
 	  if (npol > 1)
 	    {
@@ -643,7 +661,7 @@ void plotSpectrum(sdhdf_fileStruct *inFile,int ibeam,int iband,int idump,double 
 	      t=0;
 	    }
 	  else if (key=='A')
-	    printf("Mouse cursor = (%g,%g)\n",mx,my);
+	    printf("Mouse cursor = (%.6f,%.6f)\n",mx,my);
 	  else if (key=='1') {plot=1; t=0;} // DOES THIS DO ANYTHING?
 	  else if (key=='2') {plot=2; t=1;} // DOES THIS DO ANYTHING?
 	  else if (key=='l')

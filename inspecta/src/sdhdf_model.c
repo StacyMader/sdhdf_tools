@@ -23,6 +23,36 @@
 #include "hdf5.h"
 #include <cpgplot.h>
 
+typedef struct {
+    int n;
+
+    double *x;
+    double *a;
+    double *b;
+    double *c;
+    double *d;
+} Spline;
+
+
+int spline_init(Spline *s, const double *x, const double *y, int n);
+double spline_eval(const Spline *s, double x);
+void spline_free(Spline *s);
+int is_excluded(double x,
+                const double *x0,
+                const double *x1,
+                int nregions);
+int fit_baseline(const double *x,
+                 const double *y,
+                 int n,
+                 const double *x0,
+                 const double *x1,
+                 int nregions,
+                 double *baseline);
+
+
+
+
+
 
 // Data modelling structure
 typedef struct dataModelStruct {
@@ -175,9 +205,34 @@ int main(int argc,char *argv[])
   sdhdf_closeFile(inFile);
   free(inFile);
 
+  {
+    // New modelling
+    double *x,*y;
+    double x0[] = {1420};
+    double x1[] = {1421}; 
+    double *baseline = malloc(nchan * sizeof(double));
+    
+    x = (double *)malloc(sizeof(double)*nchan);
+    y = (double *)malloc(sizeof(double)*nchan);
+    for (i=0;i<nchan;i++)
+      {
+	x[i] = model[0].freq[i];
+	y[i] = model[0].model[i];
+	printf("Using %.5f %g\n",x[i],y[i]);
+      }
+
+    if (!fit_baseline(x, y, nchan,
+		      x0, x1, 2,
+		      baseline)) {
+      fprintf(stderr, "Baseline fitting failed\n");
+    }
+    printf("Fitted baseline\n");
+    free(x); free(y);    
+    free(baseline);
+  }
   
   // Do the modelling
-  modelSpectrum(model,nband,outFile,subtract);
+  //  modelSpectrum(model,nband,outFile,subtract);
 
 
   for (i=0;i<nband;i++)
@@ -369,6 +424,263 @@ void modelSpectrum(dataModelStruct *model,int nband,sdhdf_fileStruct *outFile,in
   free(fy1_model); free(fy2_model);
 }
 
+/*
+ * Natural cubic spline.
+ *
+ * The spline between points i and i+1 is:
+ *
+ *   S(x) = a[i]
+ *        + b[i] * dx
+ *        + c[i] * dx^2
+ *        + d[i] * dx^3
+ *
+ * where dx = x - x[i].
+ */
+
+
+/*
+ * Initialise a natural cubic spline from n points.
+ *
+ * x[] must be strictly increasing.
+ */
+int spline_init(Spline *s, const double *x, const double *y, int n)
+{
+    int i;
+    double *h;
+    double *alpha;
+    double *l;
+    double *mu;
+    double *z;
+    printf("Spline init: %d\n",n);
+    if (n < 2)
+        return 0;
+
+    s->n = n;
+
+    s->x = malloc(n * sizeof(double));
+    s->a = malloc(n * sizeof(double));
+    s->b = malloc(n * sizeof(double));
+    s->c = malloc(n * sizeof(double));
+    s->d = malloc(n * sizeof(double));
+
+    h     = malloc((n - 1) * sizeof(double));
+    alpha = malloc(n * sizeof(double));
+    l     = malloc(n * sizeof(double));
+    mu    = malloc(n * sizeof(double));
+    z     = malloc(n * sizeof(double));
+
+    if (!s->x || !s->a || !s->b || !s->c || !s->d ||
+        !h || !alpha || !l || !mu || !z)
+        return 0;
+
+    /* Copy x and y into coefficient arrays */
+    for (i = 0; i < n; i++) {
+        s->x[i] = x[i];
+        s->a[i] = y[i];
+    }
+
+    /* Check x is increasing and calculate intervals */
+    for (i = 0; i < n - 1; i++) {
+        h[i] = x[i + 1] - x[i];
+
+        if (h[i] <= 0.0)
+	  {
+	    printf("Not increasing %.5f %.5f\n",x[i+1],x[i]);
+	    return 0;
+	  }
+    }
+
+    /* Set up tridiagonal system */
+    alpha[0] = 0.0;
+    alpha[n - 1] = 0.0;
+
+    for (i = 1; i < n - 1; i++) {
+        alpha[i] =
+            3.0 / h[i]     * (s->a[i + 1] - s->a[i])
+          - 3.0 / h[i - 1] * (s->a[i] - s->a[i - 1]);
+    }
+
+    /* Natural boundary conditions */
+    l[0] = 1.0;
+    mu[0] = 0.0;
+    z[0] = 0.0;
+
+    for (i = 1; i < n - 1; i++) {
+        l[i] = 2.0 * (x[i + 1] - x[i - 1])
+             - h[i - 1] * mu[i - 1];
+
+        mu[i] = h[i] / l[i];
+
+        z[i] = (alpha[i] - h[i - 1] * z[i - 1]) / l[i];
+    }
+
+    l[n - 1] = 1.0;
+    z[n - 1] = 0.0;
+    s->c[n - 1] = 0.0;
+
+    /* Back substitution */
+    for (i = n - 2; i >= 0; i--) {
+
+        s->c[i] = z[i] - mu[i] * s->c[i + 1];
+
+        s->b[i] =
+            (s->a[i + 1] - s->a[i]) / h[i]
+          - h[i] * (s->c[i + 1] + 2.0 * s->c[i]) / 3.0;
+
+        s->d[i] =
+            (s->c[i + 1] - s->c[i]) / (3.0 * h[i]);
+    }
+
+    free(h);
+    free(alpha);
+    free(l);
+    free(mu);
+    free(z);
+
+    return 1;
+}
+
+
+double spline_eval(const Spline *s, double x)
+{
+    int lo, hi, mid, i;
+    double dx;
+
+    /*
+     * Find interval containing x.
+     *
+     * Assumes x is within the range of the spline.
+     */
+
+    lo = 0;
+    hi = s->n - 1;
+
+    while (hi - lo > 1) {
+        mid = (lo + hi) / 2;
+
+        if (s->x[mid] > x)
+            hi = mid;
+        else
+            lo = mid;
+    }
+
+    i = lo;
+
+    dx = x - s->x[i];
+
+    return s->a[i]
+         + s->b[i] * dx
+         + s->c[i] * dx * dx
+         + s->d[i] * dx * dx * dx;
+}
+
+void spline_free(Spline *s)
+{
+    free(s->x);
+    free(s->a);
+    free(s->b);
+    free(s->c);
+    free(s->d);
+
+    s->x = NULL;
+    s->a = NULL;
+    s->b = NULL;
+    s->c = NULL;
+    s->d = NULL;
+
+    s->n = 0;
+}
+
+int is_excluded(double x,
+                const double *x0,
+                const double *x1,
+                int nregions)
+{
+    int j;
+
+    for (j = 0; j < nregions; j++) {
+        if (x >= x0[j] && x <= x1[j])
+            return 1;
+    }
+
+    return 0;
+}
+
+
+int fit_baseline(const double *x,
+                 const double *y,
+                 int n,
+                 const double *x0,
+                 const double *x1,
+                 int nregions,
+                 double *baseline)
+{
+    int i;
+    int nfit = 0;
+
+    double *xf;
+    double *yf;
+
+    Spline spline;
+
+    /*
+     * Count points which will be used in the fit.
+     */
+    for (i = 0; i < n; i++) {
+        if (!is_excluded(x[i], x0, x1, nregions))
+            nfit++;
+    }
+
+    if (nfit < 2)
+        return 0;
+
+    /*
+     * Make arrays containing only the fitting points.
+     */
+    xf = malloc(nfit * sizeof(double));
+    yf = malloc(nfit * sizeof(double));
+
+    if (!xf || !yf) {
+        free(xf);
+        free(yf);
+        return 0;
+    }
+
+    nfit = 0;
+
+    for (i = 0; i < n; i++) {
+
+        if (!is_excluded(x[i], x0, x1, nregions)) {
+            xf[nfit] = x[i];
+            yf[nfit] = y[i];
+            nfit++;
+        }
+    }
+
+    /*
+     * Fit spline.
+     */
+    if (!spline_init(&spline, xf, yf, nfit)) {
+        free(xf);
+        free(yf);
+	printf("Cannot initiation spline\n");
+        return 0;
+    }
+
+    /*
+     * Evaluate spline at EVERY original x.
+     */
+    for (i = 0; i < n; i++) {
+        baseline[i] = spline_eval(&spline, x[i]);
+    }
+
+    spline_free(&spline);
+
+    free(xf);
+    free(yf);
+
+    return 1;
+}
 
 //
 // Smoothing spline routines

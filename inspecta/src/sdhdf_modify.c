@@ -246,16 +246,29 @@ void processFile(char *fname,char *oname, commandStruct *commands, int nCommands
   sdhdf_bandHeaderStruct *inBandParams;
   sdhdf_bandHeaderStruct *outBandParams;
 
-
   sdhdf_attributes_struct dataAttributes[MAX_ATTRIBUTES];
   sdhdf_attributes_struct freqAttributes[MAX_ATTRIBUTES];
   int nDataAttributes=0;
   int nFreqAttributes=0;
-
   
   int nBeam,b,ndump;
   dataStruct *dset;
   dataStruct *in,*out,*swp;  
+
+  printf("sdhdf_modify: processing file %s\n",fname);
+  
+  for (i=0;i<MAX_ATTRIBUTES;i++)
+    {
+      strcpy(dataAttributes[i].name,"");
+      strcpy(dataAttributes[i].key,"");
+      strcpy(dataAttributes[i].unit,"");
+      strcpy(dataAttributes[i].value,"");
+
+      strcpy(freqAttributes[i].name,"");
+      strcpy(freqAttributes[i].key,"");
+      strcpy(freqAttributes[i].unit,"");
+      strcpy(freqAttributes[i].value,"");
+    }
   
   dset = (dataStruct *)malloc(sizeof(dataStruct)*2);
   dset[0].memoryAllocated = 0;
@@ -302,6 +315,7 @@ void processFile(char *fname,char *oname, commandStruct *commands, int nCommands
 	      in->nchan = inFile->beam[b].bandHeader[ii].nchan;
 	      in->npol  = inFile->beam[b].bandHeader[ii].npol;
 	      in->ndump = inFile->beam[b].bandHeader[ii].ndump;
+	      printf("sdhdf_modify: loadingBandData 1\n");
 	      sdhdf_loadBandData(inFile,b,ii,1);
 	      in->nFreqDump = inFile->beam[b].bandData[ii].astro_data.nFreqDumps;
 	      in->astroCal = 0;
@@ -311,6 +325,7 @@ void processFile(char *fname,char *oname, commandStruct *commands, int nCommands
 	      in->nchan = inFile->beam[b].calBandHeader[ii].nchan;
 	      in->npol  = inFile->beam[b].calBandHeader[ii].npol;
 	      in->ndump = inFile->beam[b].calBandHeader[ii].ndump;
+	      printf("sdhdf_modify: loadingBandData 2\n");
 	      sdhdf_loadBandData(inFile,b,ii,2);
 	      sdhdf_loadBandData(inFile,b,ii,3);
 	      in->nFreqDump = in->nchan; // NFREQ_DUMPS ?
@@ -320,10 +335,13 @@ void processFile(char *fname,char *oname, commandStruct *commands, int nCommands
 	  if (verbose==1) printf("Allocating memory\n");
 	  allocateMemory(in);
 	  if (verbose==1) printf("Complete\n");
-
+	  printf("In sdhdf_modify: copying dataAttributes\n");
 	  sdhdf_copyAttributes(inFile->beam[b].bandData[ii].astro_obsHeaderAttr,inFile->beam[b].bandData[ii].nAstro_obsHeaderAttributes,dataAttributes,&nDataAttributes);
+	  printf("In sdhdf_modify: copied %d nDataAttributes\n",nDataAttributes);
+	  printf("In sdhdf_modify:   attribute 1 = %s %s\n",dataAttributes[0].key,dataAttributes[0].value);
+	  printf("In sdhdf_modify: copying freqAttributes\n");
 	  sdhdf_copyAttributes(inFile->beam[b].bandData[ii].astro_obsHeaderAttr_freq,inFile->beam[b].bandData[ii].nAstro_obsHeaderAttributes_freq,freqAttributes,&nFreqAttributes);
-
+	  printf("In sdhdf_modify: done copying attributes\n");
 	  if (astroCal==0)
 	    {
 	      if (verbose==1) printf("Copying memory\n");

@@ -56,7 +56,7 @@ void help()
   printf("-log       Take log of z-values\n");
   printf("-overlay <filename> Overlay positions of sources given in the data file: format <source> <raj (deg)> <decj (deg)>\n");
   printf("-pol <val> Where val = 0 (default) for AA+BB, = 1 for AA and = 2 for BB\n");
-  printf("-poly <n>  Remove n'th order polynomial from the time series produced over all spectral dumps\n");
+  printf("-polyDump <n>  Remove n'th order polynomial from the time series produced over all spectral dumps\n");
   printf("-stat <n>  0 [default] = sum the spectrum, 1 = take the highest value\n");
   printf("-title <str> Title for plot\n");
   printf("\n\n");
@@ -66,9 +66,9 @@ void help()
 
 int main(int argc,char *argv[])
 {
-  int        i,j,k,l,ii,jj,kk;
+  int i,j,k,l,ii,jj,kk;
   int iband=0;
-  char       fname[MAX_FILES][64];
+  char fname[MAX_FILES][64];
   char overlayName[1024]="unset";  
   FILE *fout;
   sdhdf_fileStruct *inFile;
@@ -112,10 +112,10 @@ int main(int argc,char *argv[])
 //  float y0 = -66.3;
 //  float y1 = -65.3;
 
-  float x0 = 230.5;
-  float x1 = 234;
-  float y0 = -57.5;
-  float y1 = -55.5;
+  float x0 = 0;
+  float x1 = 360;
+  float y0 = -90;
+  float y1 = 90;
 
   /*
   int nx = 32;
@@ -150,6 +150,7 @@ int main(int argc,char *argv[])
   
   int nPos=0;
   float raVal[4096],decVal[4096];
+  int  beamVal[4096], bandVal[4096], dumpVal[4096],idVal[4096];
   int pol=0;
   
   int removeFunctionDump = 0;
@@ -415,19 +416,24 @@ int main(int argc,char *argv[])
 	    
 	    if (flagDump==0)
 	      {
-		ra  = inFile->beam[ibeam].bandData[j].astro_obsHeader[l].raDeg;
+
 		dec = inFile->beam[ibeam].bandData[j].astro_obsHeader[l].decDeg;
+		ra  = inFile->beam[ibeam].bandData[j].astro_obsHeader[l].raDeg;
 		
 		raVal[nPos]  = ra;
 		decVal[nPos] = dec;
-		nPos++;
+		beamVal[nPos] = ibeam;
+		bandVal[nPos] = j;
+		dumpVal[nPos] = l;
+		idVal[nPos] = i;
+		nPos++;  
 		
 		for (jj=0;jj<ny;jj++)
 		  {
 		    for (ii=0;ii<nx;ii++)
 		      {
 			// Should use a lookup table?
-			angle = haversine(ra,dec,x0+(x1-x0)*ii/(float)nx,y0+(y1-y0)*jj/(float)ny);
+			angle = haversine(ra,dec,x0+(x1-x0)*(ii+0.5)/(float)nx,y0+(y1-y0)*(jj+0.5)/(float)ny);
 			// Should the weight be squared or not?
 			weight = pow(exp(-(angle*angle)/2.0/sigma/sigma),2);
 			//			weight = exp(-(angle*angle)/2.0/sigma/sigma);
@@ -535,6 +541,48 @@ int main(int argc,char *argv[])
 		if (my < my2) {miny = my; maxy = my2;}
 		else          {miny = my2; maxy = my;}
 	      }
+	  }
+	else if (key=='h')
+	  {
+	    printf("s   set min/max colour range\n");
+	    printf("z   zoom into a region\n");
+	    printf("a   output the current x and y ranges\n");
+	    printf("u   zoom back out\n");
+	    printf("q   quit\n");
+	  }
+	else if (key=='a')
+	  {
+	    printf("-xrange %g %g %d -yrange %g %g %d\n",minx,maxx,nx,miny,maxy,ny);
+	  }
+	else if (key=='A')
+	  {
+	    int i,iclosest,l;
+	    float closest,x1,x2,x3,x4,y1,y2,y3,y4,xscale,yscale,xpos,ypos,mouseX,mouseY;
+	    cpgqvp(3,&x1,&x2,&y1,&y2);
+	    cpgqwin(&x3,&x4,&y3,&y4);
+	    xscale = (x2-x1)/(x4-x3);
+	    yscale = (y2-y1)/(y4-y3);
+	    mouseX = (mx-x3)*xscale;
+	    mouseY = (my-y3)*yscale;
+	    iclosest=-1;
+	    for (i=0;i<nPos;i++)
+	      {
+		xpos = (raVal[i]-x3)*xscale;
+		ypos = (decVal[i]-y3)*yscale;
+		if (iclosest==-1)
+		  {
+		    iclosest=i;
+		    closest = pow(xpos-mouseX,2)+pow(ypos-mouseY,2);
+		  }
+		else if (pow(xpos-mouseX,2)+pow(ypos-mouseY,2)<closest)
+		  {
+		    iclosest=i;
+		    closest = pow(xpos-mouseX,2)+pow(ypos-mouseY,2);
+		  }
+		
+	      }
+	    printf("Closest point is number %d. Filename = %s RA = %g DEC = %g BEAM/BAND/DUMP = %d/%d/%d\n",iclosest,fname[idVal[iclosest]],raVal[iclosest],decVal[iclosest],beamVal[iclosest],bandVal[iclosest],dumpVal[iclosest]);
+	    
 	  }
 	else if (key=='u')
 	  {
