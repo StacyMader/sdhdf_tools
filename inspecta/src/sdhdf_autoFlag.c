@@ -45,6 +45,13 @@ void flagPersistentRFI(sdhdf_fileStruct *inFile,sdhdf_rfi *rfi,int nRFI,int b,in
 void flagTransientRFI(sdhdf_fileStruct *inFile,sdhdf_transient_rfi *transient_rfi,int nTransientRFI,int b,int i);
 void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i);
 static int cmpFloat(const void *a,const void *b) {float x=*(const float *)a,y=*(const float *)b; return (x>y)-(x<y);}
+// Median of v[0..n-1], sorting it in place (callers pass scratch buffers).
+static float medianInPlace(float *v,int n)
+{
+  qsort(v,n,sizeof(float),cmpFloat);
+  return (n%2==1) ? v[n/2] : 0.5*(v[n/2-1]+v[n/2]);
+}
+#define MINCHAN_SHAPE 16   // unflagged channels needed to measure a dump's shape
 
 // -calJump: broadband power jumps found from the noise-source OFF level (see calJumpLevels)
 #define CALJUMP_MAXBAND 1024     // beams x bands per file
@@ -77,13 +84,17 @@ void help()
   printf("-e <extension>      Output file extension\n");
   printf("-persistent         Flag persistent RFI\n");
   printf("-transient          Flag transient RFI\n");
-  printf("-autoFlagDump <s>   Flag whole spectral dumps whose mean power (AA+BB, unflagged channels)\n");
-  printf("                    is more than s x the robust sdev (1.4826 x MAD) above the median over\n");
-  printf("                    the dumps, per band (e.g. RFI bursts; flag before sdhdf_modify -T)\n");
+  printf("-autoFlagDump <s>   Flag whole spectral dumps whose spectral SHAPE (the dump\'s band divided\n");
+  printf("                    by its own median level) departs from the band\'s median shape by more\n");
+  printf("                    than s x the robust sdev (1.4826 x MAD) of that departure over the\n");
+  printf("                    dumps, per band (e.g. RFI bursts; flag before sdhdf_modify -T).\n");
+  printf("                    Dividing the level out is what keeps a bright source from tripping it:\n");
+  printf("                    a source raises Tsys and so scales the whole band, RFI changes its shape\n");
   printf("-calJump <f>        Flag a band of a file whose noise-source OFF level (median over channels\n");
   printf("                    of (AA+BB)/2) exceeds f x the median over all calibration dumps of all\n");
-  printf("                    the input files, in any calibration dump: a broadband power jump. Unlike\n");
-  printf("                    -autoFlagDump it is not tripped by a bright source (maps of calibrators).\n");
+  printf("                    the input files, in any calibration dump: a broadband power jump. Use it\n");
+  printf("                    alongside -autoFlagDump, which by design does not see a jump that is\n");
+  printf("                    smooth across the band (that is how it tells a source from RFI).\n");
   printf("                    Give all files of a session together (e.g. f = 3)\n");
   printf("-flag <f0> <f1>     Flag the channels between f0 and f1 MHz in every dump (repeatable)\n");
   printf("-unflag <f0> <f1>   Clear the flags between f0 and f1 MHz in every dump: those in the input\n");
@@ -410,55 +421,116 @@ void flagDataPoint(sdhdf_fileStruct *inFile,int b,int i,int j,int s)
 
 void flagAutoDump(sdhdf_fileStruct *inFile,float autoFlagDump_sigma,int b,int i)
 {
-  // Flag spectral dumps whose mean power (AA+BB over the unflagged channels) is more than
-  // sigma x the robust spread (1.4826 x median absolute deviation) above the median over the
-  // dumps. Median/MAD so that a burst lasting many dumps does not hide itself
-  int s,j,n=0;
+  // Flag spectral dumps whose SPECTRAL SHAPE departs from the band's median shape by
+  // more than sigma x the robust spread (1.4826 x MAD) of that departure over the
+  // dumps.  Each dump is first divided by the band's median spectrum and rescaled by
+  // the median of that ratio, so only the shape is left.
+  //
+  // This used to test the dump's mean power, which is a Tsys cut, not an RFI cut: a
+  // bright continuum source raises Tsys and therefore scales the whole band (receiver
+  // noise, sky and source all pass the same bandpass), so every on-source dump lands
+  // far beyond 3 MAD and is flagged.  At eta Carinae the 20cm multibeam sees 4.5 x the
+  // off-source level.  RFI changes the shape of the band, a source does not (bar a slow
+  // spectral index across it), so the shape is what separates them.  Median/MAD over
+  // the dumps so that a burst lasting many dumps does not hide itself.  A broadband jump
+  // that is smooth across the band is invisible here by construction: -calJump is the
+  // test for that.
+  int s,j,n=0,nc;
   int ndump = inFile->beam[b].bandHeader[i].ndump;
   int nchan = inFile->beam[b].bandHeader[i].nchan;
+  float *ref=NULL,*work=NULL,*chan=NULL,*dev=NULL,*sorted=NULL;
+  float dmed,dmad,a;
   double x;
-  int nc;
-  float meanVals[ndump];
-  float sorted[ndump];
-  float dev[ndump];
-  float med,mad;
+  float *p1 = inFile->beam[b].bandData[i].astro_data.pol1;
+  float *p2 = inFile->beam[b].bandData[i].astro_data.pol2;
+  unsigned char *fl = inFile->beam[b].bandData[i].astro_data.flag;
 
+  if (ndump < 3 || nchan < MINCHAN_SHAPE) return;
+
+  dev    = (float *)malloc(sizeof(float)*ndump);
+  sorted = (float *)malloc(sizeof(float)*ndump);
+  chan   = (float *)malloc(sizeof(float)*ndump);
+  ref    = (float *)malloc(sizeof(float)*nchan);
+  work   = (float *)malloc(sizeof(float)*nchan);
+  if (!dev || !sorted || !chan || !ref || !work)
+    {
+      printf("WARNING: flagAutoDump: out of memory, band %d not checked\n",i);
+      free(dev); free(sorted); free(chan); free(ref); free(work);
+      return;
+    }
+
+  // 1. the band's median spectrum, channel by channel over the dumps
+  for (j=0;j<nchan;j++)
+    {
+      nc=0;
+      for (s=0;s<ndump;s++)
+	{
+	  if (fl[j+s*nchan] == 0)
+	    chan[nc++] = p1[j+s*nchan] + p2[j+s*nchan];
+	}
+      ref[j] = (nc > 0) ? medianInPlace(chan,nc) : NAN;
+    }
+
+  // 2. per dump: the robust scale (median over channels of the ratio to that
+  //    median spectrum), then the MEAN fractional departure once the scale is
+  //    divided out.  A mean, not a median: RFI is often confined to a few
+  //    channels out of thousands, which a median would not see at all, while a
+  //    mean integrates it the way the old mean-power test did.  Taking the scale
+  //    from the ratio rather than from the dump's own level matters -- the level
+  //    of a structured bandpass is not a stable estimator, and an error in it
+  //    looks like a shape change.
   for (s=0;s<ndump;s++)
     {
-      x=0;
+      dev[s] = NAN;
       nc=0;
       for (j=0;j<nchan;j++)
 	{
-	  if (inFile->beam[b].bandData[i].astro_data.flag[j+s*nchan] == 0)
+	  if (fl[j+s*nchan] == 0 && !isnan(ref[j]) && ref[j] > 0)
+	    work[nc++] = (p1[j+s*nchan] + p2[j+s*nchan])/ref[j];
+	}
+      if (nc < MINCHAN_SHAPE) continue;
+      a = medianInPlace(work,nc);                  // sorts work; ratios recomputed below
+      if (!(a > 0)) continue;
+      x=0; nc=0;
+      for (j=0;j<nchan;j++)
+	{
+	  if (fl[j+s*nchan] == 0 && !isnan(ref[j]) && ref[j] > 0)
 	    {
-	      x += (inFile->beam[b].bandData[i].astro_data.pol1[j+s*nchan]
-		    + inFile->beam[b].bandData[i].astro_data.pol2[j+s*nchan]);
+	      x += fabs((p1[j+s*nchan] + p2[j+s*nchan])/(ref[j]*a) - 1.0);
 	      nc++;
 	    }
 	}
-      meanVals[s] = (nc > 0) ? x/(double)nc : NAN;
-      if (nc > 0) sorted[n++] = meanVals[s];
+      dev[s] = x/(double)nc;
     }
-  if (n < 3) return;
-  qsort(sorted,n,sizeof(float),cmpFloat);
-  med = (n%2==1) ? sorted[n/2] : 0.5*(sorted[n/2-1]+sorted[n/2]);
-  for (s=0;s<n;s++) dev[s] = fabs(sorted[s]-med);
-  qsort(dev,n,sizeof(float),cmpFloat);
-  mad = 1.4826*((n%2==1) ? dev[n/2] : 0.5*(dev[n/2-1]+dev[n/2]));
-  printf("Band %d: dump power median %g, robust sdev %g\n",i,med,mad);
-  if (mad <= 0) return;
 
+  // 3. flag the dumps whose departure is an outlier among the dumps
   for (s=0;s<ndump;s++)
+    if (!isnan(dev[s])) sorted[n++] = dev[s];
+  if (n < 3)
     {
-      if (!isnan(meanVals[s]) && meanVals[s] > med + autoFlagDump_sigma*mad)
+      free(dev); free(sorted); free(chan); free(ref); free(work);
+      return;
+    }
+  dmed = medianInPlace(sorted,n);
+  for (s=0;s<n;s++) sorted[s] = fabs(sorted[s] - dmed);
+  dmad = 1.4826*medianInPlace(sorted,n);
+  printf("Band %d: dump shape departure median %g, robust sdev %g\n",i,dmed,dmad);
+
+  if (dmad > 0)
+    {
+      for (s=0;s<ndump;s++)
 	{
-	  printf("Flagging spectral dump %d in band %d: power %.1f sigma above the median\n",s,i,(meanVals[s]-med)/mad);
-	  for (j=0;j<nchan;j++)
-	    inFile->beam[b].bandData[i].astro_data.flag[j+s*nchan] = 1;
+	  if (!isnan(dev[s]) && dev[s] > dmed + autoFlagDump_sigma*dmad)
+	    {
+	      printf("Flagging spectral dump %d in band %d: shape %.1f sigma from the band median shape\n",
+		     s,i,(dev[s]-dmed)/dmad);
+	      for (j=0;j<nchan;j++)
+		fl[j+s*nchan] = 1;
+	    }
 	}
     }
+  free(dev); free(sorted); free(chan); free(ref); free(work);
 }
-
 
 void flagPersistentRFI(sdhdf_fileStruct *inFile,sdhdf_rfi *rfi,int nRFI,int b,int i)
 {
